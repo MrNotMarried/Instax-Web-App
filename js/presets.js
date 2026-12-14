@@ -106,7 +106,7 @@ export const GELS = [
 
 // One-tap combinations.
 export const BODIES = [
-  { id: 'everyday', name: 'Everyday', desc: 'Point, shoot, print', set: { film: 'normal', lens: 'normal', mode: 'auto', flash: 'auto', gel: 'none', stamp: 'off', style: 'normal', frame: 'classic' } },
+  { id: 'everyday', name: 'Everyday', desc: 'Point, shoot, print', set: { film: 'normal', lens: 'normal', mode: 'auto', flash: 'auto', gel: 'none', stamp: 'datetime', stampPos: 'photo', style: 'normal', frame: 'classic' } },
   { id: 'retro', name: 'Retro Analog', desc: 'LCD date & vignette', set: { film: 'retro', lens: 'vignette', mode: 'auto', flash: 'auto', gel: 'none', stamp: 'date', stampPos: 'photo', style: 'normal', frame: 'classic' } },
   { id: 'cinema', name: 'Cinema', desc: 'Letterbox & flare', set: { film: 'vivid', lens: 'flare', mode: 'auto', flash: 'off', gel: 'none', stamp: 'off', style: 'cinematic', frame: 'black' } },
   { id: 'party', name: 'Party Cam', desc: 'Flash + warm tones', set: { film: 'warm', lens: 'normal', mode: 'party', flash: 'on', gel: 'none', stamp: 'off', style: 'normal', frame: 'confetti' } },

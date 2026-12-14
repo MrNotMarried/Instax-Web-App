@@ -22,7 +22,7 @@ const has = (list, id) => list.some((x) => x.id === id);
 // ---------------- State ----------------
 const DEFAULTS = {
   format: 'mini', film: 'normal', lens: 'normal', degrees: {}, mode: 'auto', flash: 'auto', gel: 'none',
-  timer: 0, exposure: 0, frame: 'classic', style: 'normal', stamp: 'off', stampPos: 'photo', stampFmt: DEFAULT_STAMP_FORMAT,
+  timer: 0, exposure: 0, frame: 'classic', style: 'normal', stamp: 'datetime', stampPos: 'photo', stampFmt: DEFAULT_STAMP_FORMAT,
   body: 'everyday', theme: 'black', develop: 'quick', pack: false, packLeft: 10, mirror: true, grid: false,
   sound: true, haptic: true, facing: 'environment', capture: 'photo', videoSound: true, autoPrint: false,
 };
@@ -39,7 +39,12 @@ if (!has(STYLES, state.style)) state.style = 'normal';
 if (!has(STAMP_FORMATS, state.stampFmt) || (!state.stampFormatVersion && state.stampFmt === 'yy')) {
   state.stampFmt = DEFAULT_STAMP_FORMAT;
 }
-state.stampFormatVersion = 2;
+// Older installs saved "off" on first launch. Upgrade that default only once.
+if ((state.stampFormatVersion ?? 0) < 3 && state.body === 'everyday' &&
+    state.stamp === 'off' && state.stampPos === 'photo' && state.stampFmt === DEFAULT_STAMP_FORMAT) {
+  state.stamp = DEFAULTS.stamp;
+}
+state.stampFormatVersion = 3;
 if (!state.degrees || typeof state.degrees !== 'object') state.degrees = {};
 if (!FORMATS[state.format]) state.format = 'mini';
 delete state.tab;
