@@ -316,7 +316,7 @@
       if (worker && window.isSecureContext) {
         try {
           const previous = worker.controller;
-          if (previous && (await caches.keys()).some(key => /^pocket-instant-v(?:[1-9]|1[012])$/.test(key))) {
+          if (previous && (await caches.keys()).some(key => /^pocket-instant-v(?:[1-9]|1[0-3])$/.test(key))) {
             worker.addEventListener('controllerchange', () => location.reload(), { once: true });
             if (worker.controller !== previous) return location.reload();
             const registration = await worker.register('sw.js');

@@ -1,7 +1,7 @@
 // Composes the final instant print: frame, photo, date imprint and handwritten caption.
 import { FORMATS, PX_PER_MM, DEFAULT_STAMP_FORMAT } from './presets.js';
 
-const CAPTION_FONT = '"Personal Caption", "Pocket Ink 54", "Caveat", "Bradley Hand", "Segoe Print", "Marker Felt", "Comic Sans MS", cursive';
+const CAPTION_FONT = '"Pocket Ink 54", "Caveat", "Bradley Hand", "Segoe Print", "Marker Felt", "Comic Sans MS", cursive';
 
 function rng(seed) {
   let a = seed >>> 0;
@@ -438,6 +438,7 @@ async function readCaptionFont(data) {
 function useCaptionFont(face, name) {
   if (personalFont) document.fonts.delete(personalFont);
   if (face) document.fonts.add(face);
+  document.documentElement.toggleAttribute('data-personal-caption', !!face);
   personalFont = face;
   personalFontName = name;
 }
@@ -721,31 +722,29 @@ export async function composePrint(o) {
     ctx.restore();
   }
 
-  // Caption: in the cinematic bottom bar as a subtitle, otherwise handwritten on the border.
-  if (caption && style === 'cinematic' && barH > px * 3) {
+  // All styles use the same caption face. Cinematic places it in the lower bar.
+  if (caption) {
+    const inBar = style === 'cinematic' && barH > px * 3;
+    const family = personalFont ? `"Personal Caption", ${CAPTION_FONT}` : CAPTION_FONT;
+    const size = inBar ? Math.min(barH * 0.66, px * 5.5) : px * 8;
     ctx.save();
-    let size = Math.min(barH * 0.42, px * 3);
-    ctx.font = `500 ${size}px -apple-system, "Helvetica Neue", Arial, sans-serif`;
-    while (ctx.measureText(caption).width > win.w - px * 4 && size > px) { size -= px * 0.1; ctx.font = `500 ${size}px -apple-system, "Helvetica Neue", Arial, sans-serif`; }
-    ctx.fillStyle = '#f5f0d8';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(caption, win.x + win.w / 2, win.y + win.h - barH / 2);
-    ctx.restore();
-  } else if (caption) {
-    ctx.save();
-    ctx.font = `400 ${px * 8}px ${CAPTION_FONT}`;
-    ctx.fillStyle = frame.ink;
+    ctx.font = `400 ${size}px ${family}`;
+    ctx.fillStyle = inBar ? '#f5f0d8' : frame.ink;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     // Fit the visible ink, including flourishes that extend outside the advance width.
     const m = ctx.measureText(caption);
     const inkW = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
     const inkH = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
-    const space = g.bottom.h - (borderDate ? px * 6 : 0);
-    const scale = Math.min(1, g.iw / inkW, (space - px * 2) / inkH);
-    ctx.translate(g.W / 2, g.bottom.y + space * 0.54);
-    ctx.rotate(-0.012);
+    const space = inBar ? barH : g.bottom.h - (borderDate ? px * 6 : 0);
+    const maxWidth = inBar ? win.w - px * 4 : g.iw;
+    const scale = Math.min(1, maxWidth / inkW, (space - px * 2) / inkH);
+    if (inBar) {
+      ctx.translate(win.x + win.w / 2, win.y + win.h - barH / 2);
+    } else {
+      ctx.translate(g.W / 2, g.bottom.y + space * 0.54);
+      ctx.rotate(-0.012);
+    }
     ctx.scale(scale, scale);
     ctx.fillText(caption, m.actualBoundingBoxLeft - inkW / 2, m.actualBoundingBoxAscent - inkH / 2);
     ctx.restore();

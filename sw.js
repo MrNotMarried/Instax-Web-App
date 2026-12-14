@@ -1,5 +1,5 @@
 // Service worker: cache-first app shell so the camera works offline.
-const VERSION = 'pocket-instant-v13';
+const VERSION = 'pocket-instant-v14';
 const SHELL = [
   './',
   './index.html',
