@@ -261,11 +261,22 @@ export function geometry(formatId, px = PX_PER_MM) {
   };
 }
 
-export function formatDateStamp(d = new Date()) {
-  const yy = String(d.getFullYear()).slice(2);
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `'${yy}  ${mm}  ${dd}`;
+const pad2 = (n) => String(n).padStart(2, '0');
+
+// Date/time imprint text. style 'lcd' = retro orange camera imprint, 'print' = text printed on the border.
+export function formatStamp(d = new Date(), mode = 'date', style = 'lcd') {
+  const yyyy = d.getFullYear(), yy = String(yyyy).slice(2);
+  const mm = pad2(d.getMonth() + 1), dd = pad2(d.getDate());
+  const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  if (style === 'lcd') return mode === 'datetime' ? `'${yy} ${mm} ${dd}  ${time}` : `'${yy}  ${mm}  ${dd}`;
+  return mode === 'datetime' ? `${yyyy}.${mm}.${dd}  ${time}` : `${yyyy}.${mm}.${dd}`;
+}
+export const formatDateStamp = (d) => formatStamp(d, 'date', 'lcd');
+
+// Old records used a boolean `dateStamp`.
+export function stampOf(o) {
+  const mode = o.stamp || (o.dateStamp ? 'date' : 'off');
+  return { mode, pos: o.stampPos === 'border' ? 'border' : 'photo' };
 }
 
 let fontReady = null;
@@ -280,33 +291,48 @@ export function ensureFonts() {
 
 /**
  * Composes a print.
- * @param {{photo: CanvasImageSource, format: string, frame: string, caption?: string, dateStamp?: boolean, date?: number}} o
+ * o.photo   image for the window (ignored when o.hole)
+ * o.hole    leave the photo window transparent, so a video can play behind the frame
+ * o.px      pixels per mm (default PX_PER_MM)
+ * o.stamp   'off' | 'date' | 'datetime';  o.stampPos 'photo' | 'border'
  */
 export async function composePrint(o) {
   await ensureFonts();
-  const px = PX_PER_MM;
+  const px = o.px || PX_PER_MM;
   const g = geometry(o.format, px);
   const frame = frameById(o.frame);
   const cv = document.createElement('canvas');
   cv.width = Math.round(g.W); cv.height = Math.round(g.H);
   const ctx = cv.getContext('2d');
   const r = rng(o.seed || 1234);
+  const when = o.date ? new Date(o.date) : new Date();
+  const stamp = stampOf(o);
 
   frame.draw(ctx, g.W, g.H, px, r);
   paperGrain(ctx, g.W, g.H);
 
-  // Photo with slightly rounded corners and an inner shadow (recessed look).
+  // Photo window with slightly rounded corners and an inner shadow (recessed look).
   const rad = px * 0.9;
   ctx.save();
   roundRect(ctx, g.ix, g.iy, g.iw, g.ih, rad);
   ctx.clip();
-  ctx.fillStyle = '#000';
-  ctx.fillRect(g.ix, g.iy, g.iw, g.ih);
-  if (o.photo) ctx.drawImage(o.photo, g.ix, g.iy, g.iw, g.ih);
+  if (o.hole) {
+    ctx.clearRect(g.ix, g.iy, g.iw, g.ih);
+  } else {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(g.ix, g.iy, g.iw, g.ih);
+    if (o.photo) ctx.drawImage(o.photo, g.ix, g.iy, g.iw, g.ih);
+  }
 
-  if (o.dateStamp) {
-    const text = formatDateStamp(o.date ? new Date(o.date) : new Date());
-    ctx.font = `bold ${px * 3.1}px "Courier New", ui-monospace, monospace`;
+  if (stamp.mode !== 'off' && stamp.pos === 'photo') {
+    const text = formatStamp(when, stamp.mode, 'lcd');
+    let size = px * 3.1;
+    ctx.font = `bold ${size}px "Courier New", ui-monospace, monospace`;
+    const maxW = g.iw - px * 6;
+    while (ctx.measureText(text).width > maxW && size > px * 1.6) {
+      size -= px * 0.2;
+      ctx.font = `bold ${size}px "Courier New", ui-monospace, monospace`;
+    }
     ctx.textAlign = 'right';
     ctx.textBaseline = 'alphabetic';
     ctx.shadowColor = 'rgba(255,120,20,.9)';
@@ -326,6 +352,18 @@ export async function composePrint(o) {
   ctx.fill('evenodd');
   ctx.restore();
 
+  // Date/time printed on the border, bottom-right.
+  if (stamp.mode !== 'off' && stamp.pos === 'border') {
+    ctx.save();
+    ctx.font = `600 ${px * 2.5}px -apple-system, "Helvetica Neue", Arial, sans-serif`;
+    ctx.fillStyle = frame.ink;
+    ctx.globalAlpha = 0.72;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(formatStamp(when, stamp.mode, 'print'), g.ix + g.iw, g.H - px * 2.6);
+    ctx.restore();
+  }
+
   // Caption in the bottom border.
   const caption = (o.caption || '').trim();
   if (caption) {
@@ -340,7 +378,8 @@ export async function composePrint(o) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.save();
-    ctx.translate(g.W / 2, g.bottom.y + g.bottom.h * 0.5);
+    const lift = stamp.mode !== 'off' && stamp.pos === 'border' ? px * 1.2 : 0;
+    ctx.translate(g.W / 2, g.bottom.y + g.bottom.h * 0.5 - lift);
     ctx.rotate(-0.012);
     ctx.fillText(caption, 0, 0);
     ctx.restore();

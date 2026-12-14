@@ -49,6 +49,8 @@
         <div class="badges" id="badges"></div>
         <div class="countdown" id="countdown" hidden></div>
         <div class="bulb-meter" id="bulbMeter" hidden><span></span></div>
+        <div class="rec-badge" id="recBadge" hidden><i></i>REC <span id="recTime">0:00</span> / 0:08</div>
+        <div class="finder-stamp" id="finderStamp" hidden></div>
         <div class="finder-msg" id="finderMsg" hidden>
           <div class="finder-msg-card">
             <div class="big-emoji">📷</div>
@@ -76,12 +78,17 @@
       </nav>
       <div class="picker" id="picker" role="listbox"></div>
 
+      <div class="capture-switch" id="captureSwitch" role="tablist" aria-label="Photo or video">
+        <button role="tab" data-v="photo">Photo</button>
+        <button role="tab" data-v="video">Video · 8s</button>
+      </div>
+
       <div class="shutter-row">
         <div class="side">
           <button class="album-btn" id="btnAlbum" aria-label="Open album"><span class="album-thumb" id="albumThumb"></span><span class="album-count" id="albumCount" hidden></span></button>
           <button class="icon-btn small" id="btnImport" aria-label="Print a photo from your library"><svg><use href="#i-image"/></svg></button>
         </div>
-        <button class="shutter" id="btnShutter" aria-label="Take photo"><span></span></button>
+        <button class="shutter" id="btnShutter" aria-label="Take photo"><svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47"/></svg><span></span></button>
         <div class="side right">
           <button class="icon-btn" id="btnFlip" aria-label="Switch camera"><svg><use href="#i-flip"/></svg></button>
         </div>
@@ -98,9 +105,12 @@
     <div class="print-stage" id="printStage">
       <div class="print" id="printEl">
         <img id="printImg" alt="Your instant print">
+        <video id="printVideo" class="print-video" playsinline muted loop hidden></video>
+        <canvas id="printOverlay" class="print-overlay" hidden></canvas>
         <canvas id="developPhoto" class="develop-photo"></canvas>
         <div id="developVeil" class="develop-veil"></div>
         <div class="gloss"></div>
+        <button class="print-sound" id="btnPrintSound" aria-label="Sound on/off" hidden>🔇</button>
       </div>
       <p class="develop-hint" id="developHint">Developing… tap to skip</p>
     </div>
@@ -108,7 +118,10 @@
       <div class="frame-strip" id="frameStrip"></div>
       <div class="caption-row">
         <input id="captionInput" type="text" maxlength="40" placeholder="Write a caption…" autocomplete="off">
-        <label class="toggle"><input type="checkbox" id="dateToggle"><span>Date</span></label>
+      </div>
+      <div class="stamp-row">
+        <label class="sel"><span aria-hidden="true">🕒</span><select id="stampSel" aria-label="Date and time imprint"></select></label>
+        <label class="sel"><select id="stampPosSel" aria-label="Imprint position"></select></label>
       </div>
       <div class="print-actions">
         <button class="btn ghost danger" id="btnDelete" hidden><svg><use href="#i-trash"/></svg>Delete</button>
@@ -157,20 +170,29 @@
           <button data-v="real">Real · 90s</button>
         </div>
       </div>
+      <div class="set-group">
+        <h3>Date &amp; time imprint</h3>
+        <div class="seg" id="stampSeg"></div>
+        <div class="seg" id="stampPosSeg" style="margin-top:8px"></div>
+      </div>
       <div class="set-group list">
         <label class="row"><span>Film pack mode <small>10 shots per pack</small></span><input type="checkbox" id="setPack"></label>
-        <label class="row"><span>Date imprint on new prints</span><input type="checkbox" id="setDate"></label>
         <label class="row"><span>Mirror selfies</span><input type="checkbox" id="setMirror"></label>
+        <label class="row"><span>Record sound with videos <small>Uses the microphone</small></span><input type="checkbox" id="setVideoSound"></label>
         <label class="row"><span>Grid lines</span><input type="checkbox" id="setGrid"></label>
         <label class="row"><span>Sounds</span><input type="checkbox" id="setSound"></label>
         <label class="row"><span>Vibration</span><input type="checkbox" id="setHaptic"></label>
+      </div>
+      <div class="set-group">
+        <h3>On this device</h3>
+        <p class="install-help" id="storageInfo">Checking storage…</p>
       </div>
       <div class="set-group">
         <h3>Install on your phone</h3>
         <button class="btn primary wide" id="btnInstall" hidden>Install app</button>
         <p class="install-help" id="installHelp"></p>
       </div>
-      <p class="fine">Pocket Instant works offline. Your photos stay on this device. <br>Caption font: Caveat (SIL Open Font License).</p>
+      <p class="fine">Pocket Instant works fully offline once installed. Your photos and videos are saved only on this device. <br>Caption font: Caveat (SIL Open Font License).</p>
     </div>
   </section>
 

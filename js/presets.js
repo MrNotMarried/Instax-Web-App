@@ -78,14 +78,14 @@ export const GELS = [
 
 // One-tap combinations, each with the feel of a different class of instant camera.
 export const BODIES = [
-  { id: 'everyday', name: 'Everyday Auto', desc: 'Point, shoot, print', set: { film: 'natural', lens: 'standard', mode: 'auto', flash: 'auto', gel: 'none', dateStamp: false, frame: 'classic' } },
-  { id: 'retro', name: 'Retro Analog', desc: 'Date stamp & vignette', set: { film: 'retro', lens: 'vignette', mode: 'auto', flash: 'auto', gel: 'none', dateStamp: true, frame: 'cream' } },
-  { id: 'hybrid', name: 'Hybrid Lab', desc: 'Vivid, sharp, digital-hybrid', set: { film: 'vivid', lens: 'standard', mode: 'auto', flash: 'off', gel: 'none', dateStamp: false, frame: 'black' } },
-  { id: 'party', name: 'Party Cam', desc: 'Flash + warm tones', set: { film: 'warm', lens: 'standard', mode: 'party', flash: 'on', gel: 'none', dateStamp: false, frame: 'confetti' } },
-  { id: 'selfie', name: 'Selfie Cam', desc: 'Soft, bright, mirrored', set: { film: 'hi-key', lens: 'soft', mode: 'selfie', flash: 'auto', gel: 'none', dateStamp: false, frame: 'blush' } },
-  { id: 'mono', name: 'Mono Classic', desc: 'Black & white', set: { film: 'mono', lens: 'vignette', mode: 'auto', flash: 'auto', gel: 'none', dateStamp: false, frame: 'classic' } },
-  { id: 'wide', name: 'Wide Explorer', desc: 'Wide format landscapes', set: { format: 'wide', film: 'vivid', lens: 'standard', mode: 'landscape', flash: 'off', gel: 'none', dateStamp: false, frame: 'classic' } },
-  { id: 'lofi', name: 'Lo-Fi Toy', desc: 'Leaks, fades & fun', set: { film: 'expired', lens: 'leak', mode: 'auto', flash: 'auto', gel: 'none', dateStamp: true, frame: 'kraft' } },
+  { id: 'everyday', name: 'Everyday Auto', desc: 'Point, shoot, print', set: { film: 'natural', lens: 'standard', mode: 'auto', flash: 'auto', gel: 'none', stamp: 'off', frame: 'classic' } },
+  { id: 'retro', name: 'Retro Analog', desc: 'Date stamp & vignette', set: { film: 'retro', lens: 'vignette', mode: 'auto', flash: 'auto', gel: 'none', stamp: 'date', stampPos: 'photo', frame: 'cream' } },
+  { id: 'hybrid', name: 'Hybrid Lab', desc: 'Vivid, sharp, digital-hybrid', set: { film: 'vivid', lens: 'standard', mode: 'auto', flash: 'off', gel: 'none', stamp: 'off', frame: 'black' } },
+  { id: 'party', name: 'Party Cam', desc: 'Flash + warm tones', set: { film: 'warm', lens: 'standard', mode: 'party', flash: 'on', gel: 'none', stamp: 'off', frame: 'confetti' } },
+  { id: 'selfie', name: 'Selfie Cam', desc: 'Soft, bright, mirrored', set: { film: 'hi-key', lens: 'soft', mode: 'selfie', flash: 'auto', gel: 'none', stamp: 'off', frame: 'blush' } },
+  { id: 'mono', name: 'Mono Classic', desc: 'Black & white', set: { film: 'mono', lens: 'vignette', mode: 'auto', flash: 'auto', gel: 'none', stamp: 'off', frame: 'classic' } },
+  { id: 'wide', name: 'Wide Explorer', desc: 'Wide format landscapes', set: { format: 'wide', film: 'vivid', lens: 'standard', mode: 'landscape', flash: 'off', gel: 'none', stamp: 'off', frame: 'classic' } },
+  { id: 'lofi', name: 'Lo-Fi Toy', desc: 'Leaks, fades & fun', set: { film: 'expired', lens: 'leak', mode: 'auto', flash: 'auto', gel: 'none', stamp: 'datetime', stampPos: 'photo', frame: 'kraft' } },
 ];
 
 export const THEMES = [
@@ -101,3 +101,14 @@ export const THEMES = [
 export const DEVELOP_SPEEDS = { instant: 2, quick: 8, real: 90 };
 
 export const byId = (list, id) => list.find((x) => x.id === id) || list[0];
+
+export const VIDEO_MAX_SECONDS = 8;
+export const STAMP_MODES = [
+  { id: 'off', name: 'Off' },
+  { id: 'date', name: 'Date' },
+  { id: 'datetime', name: 'Date & time' },
+];
+export const STAMP_POSITIONS = [
+  { id: 'photo', name: 'On photo' },
+  { id: 'border', name: 'On border' },
+];

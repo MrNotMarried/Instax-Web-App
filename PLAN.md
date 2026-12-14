@@ -48,15 +48,22 @@ Any lens can be combined with any film: 11 × 15 = 165 combinations.
 ### 2.5 Camera "bodies" (one-tap presets)
 Combinations that recreate the feel of different classes of instant camera: Everyday Auto, Retro Analog (date stamp, vignette), Hybrid Lab (all effects unlocked), Party Cam, Selfie Cam, Mono Classic, Wide Explorer, Lo-Fi Toy.
 
+### 2.5b Video (8 s)
+- Same lens, film and mode pipeline: the WebGL viewfinder is copied each frame into a recording canvas and captured with `MediaRecorder` (H.264 MP4 when supported, otherwise WebM).
+- Optional microphone sound, torch while recording when the flash is on, a progress ring on the shutter, and auto-stop at 8 s.
+- "Living print": the clip loops behind a frame overlay that has a transparent window.
+- Export: the clip is replayed under the frame, caption and date overlay and re-recorded, giving a shareable framed video.
+
 ### 2.6 Print and frames
 - 20 frame designs: solid colours, pastels, black, kraft, stripes, polka dots, gingham, rainbow, sunset, starry night, confetti, hearts, holographic, marble, film strip and airmail.
 - A handwritten-style caption on the bottom border.
-- An optional orange retro date imprint.
+- Date & time imprint: Off / Date / Date & time, as the retro orange imprint on the photo or as text printed on the border. Shown live in the viewfinder.
 - Slightly rounded image corners and paper grain.
 - **Develop animation**: the print slides out of the slot with a motor sound, then develops from milky grey to full colour. Speeds: Instant (2 s), Quick (8 s) or Realistic (90 s). Shaking the phone triggers a playful tip.
 
 ### 2.7 Album
-- IndexedDB storage of the processed photo and its frame settings, so you can re-frame or re-caption a print later.
+- IndexedDB storage of the processed photo or video clip and its frame settings, so you can re-frame or re-caption a print later.
+- `navigator.storage.persist()` protects the album from automatic eviction. Settings shows the item count, the storage used and offline status.
 - A grid of prints with a slight random tilt. The viewer offers **Share** (Web Share with files, which goes to Photos/WhatsApp/Instagram), **Download**, **Edit frame/caption** and **Delete**.
 
 ### 2.8 Settings

@@ -451,3 +451,68 @@ body[data-theme="charcoal"] .set-group.list { background: rgba(255,255,255,.06);
 @media (min-width: 700px) {
   .controls { max-width: 560px; margin: 0 auto; width: 100%; }
 }
+
+/* ---------- Video ---------- */
+.capture-switch {
+  display: flex; justify-content: center; gap: 4px;
+  margin: 0 auto 2px; padding: 3px; width: max-content;
+  border-radius: 999px; background: rgba(0,0,0,.06);
+}
+body[data-theme="charcoal"] .capture-switch { background: rgba(255,255,255,.08); }
+.capture-switch button {
+  padding: 5px 14px; border-radius: 999px;
+  font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft);
+}
+.capture-switch button.active { background: var(--chip-active); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.capture-switch button[data-v="video"].active { color: #e0323c; }
+
+.shutter { position: relative; }
+.shutter .ring { position: absolute; inset: -6px; width: calc(100% + 12px); height: calc(100% + 12px); transform: rotate(-90deg); pointer-events: none; opacity: 0; }
+.shutter .ring circle { fill: none; stroke: #e0323c; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 295.3; stroke-dashoffset: 295.3; }
+.shutter.video span { background: radial-gradient(circle at 35% 30%, #ff7a7f, #e0323c); }
+.shutter.recording .ring { opacity: 1; }
+.shutter.recording span { width: 32px; height: 32px; border-radius: 8px; transition: all .2s; }
+
+.finder.recording .badges { right: 150px; }
+.rec-badge {
+  position: absolute; right: 8px; top: 8px;
+  display: flex; align-items: center; gap: 6px;
+  background: rgba(0,0,0,.55); color: #fff; padding: 5px 12px; border-radius: 999px;
+  font: 700 13px/1 ui-monospace, "Courier New", monospace;
+}
+.rec-badge i { width: 9px; height: 9px; border-radius: 50%; background: #ff3b3b; animation: recblink 1s steps(2) infinite; }
+@keyframes recblink { 50% { opacity: .2; } }
+
+.finder-stamp {
+  position: absolute; right: 7%; bottom: 5%; pointer-events: none;
+  font: bold clamp(11px, 4.2vw, 20px) "Courier New", ui-monospace, monospace;
+  color: rgba(255,150,50,.92); text-shadow: 0 0 6px rgba(255,120,20,.9);
+  white-space: pre;
+}
+.finder-stamp.border { right: 0; left: 0; bottom: 4px; text-align: center; color: rgba(255,255,255,.85); text-shadow: 0 1px 3px rgba(0,0,0,.6); font: 600 11px var(--font); }
+
+.print-video { position: absolute; object-fit: cover; background: #000; }
+.print-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.print-sound {
+  position: absolute; right: 8px; bottom: 8px; width: 36px; height: 36px; border-radius: 50%;
+  background: rgba(0,0,0,.55); font-size: 17px; display: grid; place-items: center; z-index: 3;
+}
+.album-item { position: relative; }
+.album-item .vid-badge {
+  position: absolute; left: 8px; top: 8px; background: rgba(0,0,0,.6); color: #fff;
+  font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px;
+}
+
+/* Date/time pickers in the print view. */
+.stamp-row { display: flex; gap: 10px; }
+.sel {
+  flex: 1; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; border-radius: 12px;
+  background: rgba(255,255,255,.1); font-size: 14px;
+}
+.sel select {
+  flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; color: #fff;
+  font: 600 14px var(--font); -webkit-appearance: none; appearance: none;
+}
+.sel select option { color: #111; }
+.sel::after { content: '▾'; opacity: .6; font-size: 12px; }
+.print-actions .btn[disabled] { opacity: .5; }

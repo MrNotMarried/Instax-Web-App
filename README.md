@@ -15,9 +15,12 @@ See **[PLAN.md](PLAN.md)** for the full design and feature plan.
 - **Flash** (Auto/On/Off) using the torch, a screen flash, or a flash look; **6 coloured flash gels**.
 - **Lighten/darken dial**, **self-timer** (2 s/10 s), pinch-to-zoom, front/back camera, grid.
 - **8 one-tap camera "bodies"**, e.g. Retro Analog, Party Cam, Lo-Fi Toy, Wide Explorer.
-- **21 print frames**, handwritten captions and a retro orange **date imprint**.
+- **8-second videos** with all the same lenses, films and modes. Videos play as "living prints" inside the frame, with optional sound. **Save/Share** exports a framed video (MP4 or WebM) with your caption and date/time burned in.
+- **21 print frames** and handwritten captions.
+- **Date & time imprint**: Off / Date / Date & time, either as the retro orange imprint on the photo or printed on the border. You can preview it live in the viewfinder.
 - **Eject and develop animation** with synthesised motor/shutter sounds and haptics.
-- **Album** stored on the device (IndexedDB), with re-framing, re-captioning, **Share** (to Photos, WhatsApp, Instagram…), **Save** and **Delete**.
+- **Album** of photos and videos stored on the device (IndexedDB), with re-framing, re-captioning, **Share** (to Photos, WhatsApp, Instagram…), **Save** and **Delete**.
+- **Fully offline once installed**: every file is cached by the service worker. The app asks the browser for persistent storage so your album isn't cleared automatically. Settings shows how much is saved and whether offline mode is ready.
 - **Print from library**: run any existing photo through the lenses and films.
 - **Film pack mode**: 10 shots per pack, just like the real thing.
 - **7 camera-body colours**: Blush, Mint, Sky, Lilac, Lemon, Cloud and Charcoal.
@@ -61,6 +64,7 @@ js/print.js           Print composition: frames, caption, date imprint
 js/camera.js          Camera access, flip, torch
 js/album.js           IndexedDB storage
 js/sound.js           WebAudio sounds
+js/video.js           Video recording and framed video-print export
 fonts/                Caveat handwriting font (SIL OFL)
 icons/                App icons
 ```
@@ -68,4 +72,6 @@ icons/                App icons
 ## Notes
 
 - The app is inspired by instant cameras in general. It doesn't use any manufacturer's brand or model names.
+- Video uses `MediaRecorder` (iOS 14.3+, Android Chrome). Phones that support it record H.264 MP4; otherwise WebM.
+- On iOS, each installed home-screen app has its own storage, separate from Safari, so prints taken in Safari don't appear in the installed app.
 - The torch flash only works where the browser exposes it (mostly Android Chrome). Elsewhere you get a screen flash (front camera) or a simulated flash look.

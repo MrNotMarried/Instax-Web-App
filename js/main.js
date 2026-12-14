@@ -1,9 +1,11 @@
 import {
   FORMATS, FORMAT_ORDER, PX_PER_MM, FILM_BASE, FILMS, LENSES, MODES, GELS, BODIES, THEMES, DEVELOP_SPEEDS, byId,
+  VIDEO_MAX_SECONDS, STAMP_MODES, STAMP_POSITIONS,
 } from './presets.js';
 import { Renderer, cropFor } from './renderer.js';
 import { Camera } from './camera.js';
-import { composePrint, geometry, FRAMES, canvasToBlob, ensureFonts } from './print.js';
+import { composePrint, geometry, FRAMES, canvasToBlob, ensureFonts, formatStamp, stampOf } from './print.js';
+import { ClipRecorder, renderVideoPrint, videoSupported, extFor } from './video.js';
 import { album } from './album.js';
 import { sound, unlockAudio, playShutter, playMotor, playBeep, playClick } from './sound.js';
 
@@ -16,11 +18,13 @@ const isStandalone = () => window.matchMedia('(display-mode: standalone)').match
 // ---------------- State ----------------
 const DEFAULTS = {
   format: 'mini', film: 'natural', lens: 'standard', mode: 'auto', flash: 'auto', gel: 'none',
-  timer: 0, exposure: 0, frame: 'classic', dateStamp: false, body: 'everyday', theme: 'blush',
+  timer: 0, exposure: 0, frame: 'classic', stamp: 'off', stampPos: 'photo', body: 'everyday', theme: 'blush',
   develop: 'quick', pack: false, packLeft: 10, mirror: true, grid: false, sound: true, haptic: true,
-  tab: 'lens', facing: 'environment',
+  tab: 'lens', facing: 'environment', capture: 'photo', videoSound: true,
 };
 const state = Object.assign({}, DEFAULTS, (() => { try { return JSON.parse(localStorage.getItem('pocket-instant') || '{}'); } catch { return {}; } })());
+// Migrate the old boolean date stamp setting.
+if ('dateStamp' in state) { if (state.dateStamp) state.stamp = 'date'; delete state.dateStamp; }
 const save = () => { try { localStorage.setItem('pocket-instant', JSON.stringify(state)); } catch {} };
 sound.enabled = state.sound;
 
@@ -38,6 +42,8 @@ let doubleShot = null;          // first exposure for double-exposure mode
 let bulb = null;                // long-exposure accumulator
 let sessionSeed = Math.random();
 let wantCamera = true;
+let clip = null;                // active video recording
+const OVERLAY_PX = 12;          // px/mm for video-print frames
 
 // ---------------- Helpers ----------------
 function toast(msg, ms = 2400) {
@@ -142,6 +148,7 @@ function loop() {
     uploadedSrc = src;
   }
   renderer.draw(buildParams());
+  if (clip && !clip.stopping) clipFrame();
 }
 
 // ---------------- Camera ----------------
@@ -360,8 +367,8 @@ async function finishShot(photoCanvas) {
   const created = Date.now();
   const photoBlob = await canvasToBlob(photoCanvas, 'image/jpeg', 0.93);
   const rec = {
-    created, format: state.format, film: state.film, lens: state.lens, mode: state.mode,
-    frame: state.frame, caption: '', dateStamp: state.dateStamp, seed: (Math.random() * 1e9) | 0,
+    type: 'photo', created, format: state.format, film: state.film, lens: state.lens, mode: state.mode,
+    frame: state.frame, caption: '', stamp: state.stamp, stampPos: state.stampPos, seed: (Math.random() * 1e9) | 0,
     photo: photoBlob,
   };
   const printCanvas = await composePrint({ ...rec, photo: photoCanvas, date: created });
@@ -370,7 +377,104 @@ async function finishShot(photoCanvas) {
   if (state.pack) { state.packLeft = Math.max(0, state.packLeft - 1); save(); }
   sessionSeed = Math.random();
   refreshAlbumButton();
+  requestPersistence();
   await openPrint(rec, { photo: photoCanvas, printCanvas, animate: true });
+}
+
+// ---------------- Video (8 s clips with the same lenses & films) ----------------
+async function getMic() {
+  if (!state.videoSound) return null;
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
+  } catch (e) {
+    toast('No microphone access, so recording without sound');
+    return null;
+  }
+}
+
+async function toggleVideo() {
+  if (clip) { if (clip.rec.elapsed >= 1) stopVideo(); return; }
+  if (busy) return;
+  if (!videoSupported()) { toast('This browser can\'t record video'); return; }
+  if (sourceKind !== 'camera' || !hasSource()) { toast('Video needs the camera. Tap ⟲ to switch back'); return; }
+  if (!checkPack()) return;
+  busy = true;
+  try {
+    if (state.timer) await countdown(state.timer);
+    if (state.mode === 'double' || state.mode === 'bulb') toast(`${mode().name} is for photos, so recording normally`);
+    const audio = await getMic();
+    let torch = false;
+    if (resolvedFlash() === 'on' && camera.facing !== 'user' && camera.hasTorch) torch = await camera.setTorch(true);
+    const rec = new ClipRecorder(imgAspect());
+    rec.start(audio);
+    clip = { rec, audio, torch, startedAt: Date.now() };
+    playBeep(true);
+    haptic(30);
+    $('btnShutter').classList.add('recording');
+    $('btnShutter').setAttribute('aria-label', 'Stop recording');
+    $('recTime').textContent = '0:00';
+    $('recBadge').hidden = false;
+    $('finder').classList.add('recording');
+  } catch (e) {
+    console.error(e);
+    toast('Couldn\'t start recording');
+    clip = null;
+    busy = false;
+  }
+}
+
+function clipFrame() {
+  const c = clip;
+  c.rec.draw(viewCanvas);
+  const t = c.rec.elapsed;
+  $('btnShutter').querySelector('.ring circle').style.strokeDashoffset = (295.3 * (1 - clamp(t / VIDEO_MAX_SECONDS, 0, 1))).toFixed(1);
+  $('recTime').textContent = '0:0' + Math.min(VIDEO_MAX_SECONDS, Math.floor(t));
+  if (t >= VIDEO_MAX_SECONDS) stopVideo();
+}
+
+async function stopVideo() {
+  const c = clip;
+  if (!c || c.stopping) return;
+  c.stopping = true;
+  const sh = $('btnShutter');
+  sh.classList.remove('recording');
+  sh.querySelector('.ring circle').style.strokeDashoffset = '';
+  $('recBadge').hidden = true;
+  $('finder').classList.remove('recording');
+  playBeep(false);
+  haptic(20);
+  let result = null;
+  try { result = await c.rec.stop(); } catch (e) { console.error(e); }
+  if (c.audio) c.audio.getTracks().forEach((t) => t.stop());
+  if (c.torch) camera.setTorch(false);
+  clip = null;
+  try {
+    if (!result || !result.blob.size) throw new Error('Empty recording');
+    await finishVideo(result, c.rec.poster || c.rec.canvas, c.startedAt);
+  } catch (e) {
+    console.error(e);
+    toast('That recording didn\'t work. Please try again');
+  } finally {
+    busy = false;
+    updateUI();
+  }
+}
+
+async function finishVideo({ blob, mime, duration }, poster, created) {
+  const photoBlob = await canvasToBlob(poster, 'image/jpeg', 0.9);
+  const rec = {
+    type: 'video', created, format: state.format, film: state.film, lens: state.lens, mode: state.mode,
+    frame: state.frame, caption: '', stamp: state.stamp, stampPos: state.stampPos, seed: (Math.random() * 1e9) | 0,
+    photo: photoBlob, clip: blob, clipType: mime, duration: Math.min(VIDEO_MAX_SECONDS, Math.round(duration * 10) / 10),
+  };
+  const printCanvas = await composePrint({ ...rec, photo: poster, date: created });
+  rec.print = await canvasToBlob(printCanvas, 'image/jpeg', 0.92);
+  try { rec.id = await album.add(rec); } catch (e) { console.warn('Album save failed', e); toast('Couldn\'t save to the album (storage full?)'); }
+  if (state.pack) { state.packLeft = Math.max(0, state.packLeft - 1); save(); }
+  sessionSeed = Math.random();
+  refreshAlbumButton();
+  requestPersistence();
+  await openPrint(rec, { photo: poster, printCanvas, animate: true });
 }
 
 // ---------------- Overlays & history (Android back button) ----------------
@@ -419,7 +523,7 @@ function layoutPrint() {
   el.style.width = Math.round(w) + 'px';
   el.style.height = Math.round(h) + 'px';
   const fr = g.frac;
-  for (const id of ['developPhoto', 'developVeil']) {
+  for (const id of ['developPhoto', 'developVeil', 'printVideo']) {
     const s = $(id).style;
     s.left = fr.left * 100 + '%'; s.top = fr.top * 100 + '%';
     s.width = fr.width * 100 + '%'; s.height = fr.height * 100 + '%';
@@ -456,6 +560,8 @@ async function rerenderPrint() {
   const cur = current;
   const token = (cur.token = (cur.token || 0) + 1);
   const rec = cur.rec;
+  // Video prints: refresh the frame over the playing clip right away.
+  if (rec.type === 'video') { cur.exported = null; prepareOverlay(cur); }
   const pc = await composePrint({ ...rec, photo: cur.photo, date: rec.created });
   if (current !== cur || token !== cur.token) return;
   const blob = await canvasToBlob(pc, 'image/jpeg', 0.92);
@@ -471,8 +577,11 @@ async function openPrint(rec, opts = {}) {
   setPrintImage(rec.print);
   markActive($('frameStrip'), rec.frame);
   $('captionInput').value = rec.caption || '';
-  $('dateToggle').checked = !!rec.dateStamp;
+  const st = stampOf(rec);
+  $('stampSel').value = st.mode;
+  $('stampPosSel').value = st.pos;
   $('btnDelete').hidden = !opts.fromAlbum;
+  setupPrintVideo(current);
   $('developHint').textContent = '';
   const el = $('printEl');
   el.classList.remove('ejecting', 'settled');
@@ -481,12 +590,52 @@ async function openPrint(rec, opts = {}) {
   pushOverlay($('printView'), onPrintClosed);
   layoutPrint();
   if (opts.animate) startDevelop(opts.printCanvas);
-  else el.classList.add('settled');
+  else { el.classList.add('settled'); playPrintVideo(); }
+}
+
+// Video prints: the clip plays behind a frame overlay that has a transparent window.
+function setupPrintVideo(cur) {
+  const isVideo = cur.rec.type === 'video';
+  const v = $('printVideo');
+  v.pause();
+  v.hidden = true;
+  $('printOverlay').hidden = true;
+  $('btnPrintSound').hidden = !isVideo;
+  $('btnDownload').lastChild.textContent = isVideo ? 'Save video' : 'Save';
+  if (!isVideo) { v.removeAttribute('src'); v.load(); return; }
+  cur.clipUrl = URL.createObjectURL(cur.rec.clip);
+  v.muted = true;
+  $('btnPrintSound').textContent = '🔇';
+  v.src = cur.clipUrl;
+  prepareOverlay(cur);
+}
+
+async function prepareOverlay(cur) {
+  const token = (cur.overlayToken = (cur.overlayToken || 0) + 1);
+  const ov = await composePrint({ ...cur.rec, hole: true, px: OVERLAY_PX, date: cur.rec.created });
+  if (token !== cur.overlayToken || current !== cur) return;
+  cur.overlay = ov;
+  const oc = $('printOverlay');
+  oc.width = ov.width; oc.height = ov.height;
+  const octx = oc.getContext('2d');
+  octx.clearRect(0, 0, oc.width, oc.height);
+  octx.drawImage(ov, 0, 0);
+}
+
+function playPrintVideo() {
+  if (!current || current.rec.type !== 'video' || developState) return;
+  const v = $('printVideo');
+  v.hidden = false;
+  $('printOverlay').hidden = false;
+  v.play().catch(() => {});
 }
 
 function onPrintClosed() {
   finishDevelop(true);
-  if (current && current.url) URL.revokeObjectURL(current.url);
+  const v = $('printVideo');
+  v.pause(); v.removeAttribute('src'); v.load(); v.hidden = true;
+  $('printOverlay').hidden = true;
+  if (current) for (const k of ['url', 'clipUrl']) if (current[k]) URL.revokeObjectURL(current[k]);
   current = null;
   if (sourceKind === 'image' && wantCamera) {
     importCanvas = null;
@@ -537,7 +686,7 @@ function finishDevelop(silent) {
   const el = $('printEl');
   el.classList.remove('ejecting');
   el.classList.add('settled');
-  if (!silent) $('developHint').textContent = '';
+  if (!silent) { $('developHint').textContent = ''; playPrintVideo(); }
 }
 
 // Playful response to shaking a developing print.
@@ -552,11 +701,60 @@ window.addEventListener('devicemotion', (e) => {
   }
 });
 
+const stampName = (rec) => new Date(rec.created).toISOString().slice(0, 19).replace(/[:T]/g, '-');
+
+// What gets shared/saved: the framed print, or for videos the framed video print.
+function shareable() {
+  const rec = current.rec;
+  if (rec.type === 'video') {
+    const ex = current.exported;
+    return ex && { blob: ex.blob, name: `instant-video-${stampName(rec)}.${extFor(ex.mime)}`, type: ex.mime };
+  }
+  return { blob: rec.print, name: `instant-${stampName(rec)}.jpg`, type: 'image/jpeg' };
+}
+
+function setActionsDisabled(on) {
+  for (const id of ['btnShare', 'btnDownload', 'btnDelete']) $(id).disabled = on;
+}
+
+// Renders the video print (in real time, ~8 s). Returns true when it was already ready.
+async function ensureVideoExport() {
+  const cur = current;
+  if (cur.exported) return true;
+  if (cur.exporting) return false;
+  cur.exporting = true;
+  setActionsDisabled(true);
+  const hint = $('developHint');
+  try {
+    if (!cur.overlay) await prepareOverlay(cur);
+    const g = geometry(cur.rec.format, OVERLAY_PX);
+    const res = await renderVideoPrint({
+      clipUrl: cur.clipUrl, overlay: cur.overlay,
+      rect: { x: g.ix, y: g.iy, w: g.iw, h: g.ih },
+      onProgress: (p) => { if (current === cur) hint.textContent = `Making your video print… ${Math.round(p * 100)}%`; },
+    });
+    cur.exported = res;
+    if (current === cur) hint.textContent = '';
+  } catch (e) {
+    console.error(e);
+    toast('Couldn\'t make the video print');
+    if (current === cur) hint.textContent = '';
+  } finally {
+    cur.exporting = false;
+    setActionsDisabled(false);
+  }
+  return false;
+}
+
 async function sharePrint() {
   if (!current) return;
-  const blob = current.rec.print;
-  const name = `instant-${new Date(current.rec.created).toISOString().slice(0, 19).replace(/[:T]/g, '-')}.jpg`;
-  const file = new File([blob], name, { type: 'image/jpeg' });
+  if (current.rec.type === 'video' && !current.exported) {
+    await ensureVideoExport();
+    if (current && current.exported) toast('Video print ready. Tap Share again', 3000);
+    return true;
+  }
+  const { blob, name, type } = shareable();
+  const file = new File([blob], name, { type });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], title: 'Instant print' }); }
     catch (e) { if (e.name !== 'AbortError') toast('Sharing failed'); }
@@ -575,10 +773,16 @@ function downloadBlob(blob, name) {
 }
 async function savePrint() {
   if (!current) return;
-  // On iOS the share sheet's "Save Image" is the only way into Photos.
+  if (current.rec.type === 'video' && !current.exported) {
+    const wasReady = await ensureVideoExport();
+    if (!current || !current.exported) return;
+    // Sharing needs a fresh tap; a plain download doesn't.
+    if (isIOS && !wasReady) { toast('Video print ready. Tap Save again', 3000); return; }
+  }
+  // On iOS the share sheet's "Save Image/Video" is the way into Photos.
   if (isIOS && await sharePrint()) return;
-  const name = `instant-${current.rec.created}.jpg`;
-  downloadBlob(current.rec.print, name);
+  const { blob, name } = shareable();
+  downloadBlob(blob, name);
   toast('Saved to your downloads');
 }
 
@@ -616,6 +820,12 @@ async function renderAlbum() {
     albumUrls.push(u);
     img.src = u; img.alt = rec.caption || 'Instant print'; img.loading = 'lazy';
     b.appendChild(img);
+    if (rec.type === 'video') {
+      const vb = document.createElement('span');
+      vb.className = 'vid-badge';
+      vb.textContent = `▶ ${Math.round(rec.duration || 8)}s`;
+      b.appendChild(vb);
+    }
     b.addEventListener('click', () => openPrint(rec, { fromAlbum: true }));
     grid.appendChild(b);
   }
@@ -707,7 +917,7 @@ function setMode(id) {
 function applyBody(b) {
   state.body = b.id;
   const s = b.set;
-  for (const k of ['film', 'lens', 'flash', 'gel', 'dateStamp', 'frame']) if (k in s) state[k] = s[k];
+  for (const k of ['film', 'lens', 'flash', 'gel', 'stamp', 'stampPos', 'frame']) if (k in s) state[k] = s[k];
   if (s.format && s.format !== state.format) { state.format = s.format; zoom = 1; fitFinder(); }
   save();
   setMode(s.mode || 'auto');
@@ -730,12 +940,18 @@ function updateUI() {
   $('gridOverlay').hidden = !state.grid;
   $('exposure').value = state.exposure;
 
+  const isVideo = state.capture === 'video';
+  for (const b of $('captureSwitch').children) b.classList.toggle('active', b.dataset.v === state.capture);
   const shutter = $('btnShutter');
-  shutter.classList.toggle('bulb', state.mode === 'bulb');
-  shutter.classList.toggle('double-2', state.mode === 'double' && !!doubleShot);
+  shutter.classList.toggle('video', isVideo);
+  shutter.classList.toggle('bulb', !isVideo && state.mode === 'bulb');
+  shutter.classList.toggle('double-2', !isVideo && state.mode === 'double' && !!doubleShot);
+  if (!clip) shutter.setAttribute('aria-label', isVideo ? 'Record video' : 'Take photo');
+  updateFinderStamp();
 
   const badges = [];
   if (sourceKind === 'image') badges.push(['Library photo · tap ⟲ for camera', 'hot']);
+  if (state.capture === 'video') badges.push(['Video · 8s', 'hot']);
   if (state.mode !== 'auto') badges.push([mode().name]);
   if (state.mode === 'double') badges.push([doubleShot ? 'Exposure 2 of 2' : 'Exposure 1 of 2', doubleShot ? 'hot' : '']);
   if (state.lens !== 'standard') badges.push([lens().name]);
@@ -822,8 +1038,20 @@ function buildSettings() {
     el.addEventListener('change', () => { state[key] = el.checked; save(); after && after(); updateUI(); });
   };
   bind('setPack', 'pack', () => { if (state.pack && state.packLeft <= 0) state.packLeft = 10; });
-  bind('setDate', 'dateStamp');
-  bind('setMirror', 'mirror');
+  bind('setVideoSound', 'videoSound');
+  const seg = (elId, list, key) => {
+    const el = $(elId);
+    el.innerHTML = '';
+    for (const it of list) {
+      const b = document.createElement('button');
+      b.dataset.v = it.id;
+      b.textContent = it.name;
+      b.addEventListener('click', () => { state[key] = it.id; save(); syncSettings(); updateUI(); });
+      el.appendChild(b);
+    }
+  };
+  seg('stampSeg', STAMP_MODES, 'stamp');
+  seg('stampPosSeg', STAMP_POSITIONS, 'stampPos');  bind('setMirror', 'mirror');
   bind('setGrid', 'grid');
   bind('setSound', 'sound', () => { sound.enabled = state.sound; });
   bind('setHaptic', 'haptic');
@@ -834,8 +1062,10 @@ function syncSettings() {
   for (const b of $('formatSeg').children) b.classList.toggle('active', b.dataset.v === state.format);
   for (const b of $('devSeg').children) b.classList.toggle('active', b.dataset.v === state.develop);
   $('setPack').checked = state.pack;
-  $('setDate').checked = state.dateStamp;
-  $('setMirror').checked = state.mirror;
+  $('setVideoSound').checked = state.videoSound;
+  for (const b of $('stampSeg').children) b.classList.toggle('active', b.dataset.v === state.stamp);
+  for (const b of $('stampPosSeg').children) b.classList.toggle('active', b.dataset.v === state.stampPos);
+  updateStorageInfo();  $('setMirror').checked = state.mirror;
   $('setGrid').checked = state.grid;
   $('setSound').checked = state.sound;
   $('setHaptic').checked = state.haptic;
@@ -901,7 +1131,7 @@ function bindEvents() {
   sh.addEventListener('pointerdown', (e) => {
     unlockAudio();
     sh.classList.add('pressed');
-    if (state.mode === 'bulb' && sourceKind === 'camera') {
+    if (state.capture === 'photo' && state.mode === 'bulb' && sourceKind === 'camera') {
       e.preventDefault();
       try { sh.setPointerCapture(e.pointerId); } catch {}
       startBulb();
@@ -911,7 +1141,22 @@ function bindEvents() {
   sh.addEventListener('pointerup', release);
   sh.addEventListener('pointercancel', release);
   sh.addEventListener('lostpointercapture', release);
-  sh.addEventListener('click', () => { if (state.mode === 'bulb' && sourceKind === 'camera') return; shoot(); });
+  sh.addEventListener('click', () => {
+    if (state.capture === 'video') { toggleVideo(); return; }
+    if (state.mode === 'bulb' && sourceKind === 'camera') return;
+    shoot();
+  });
+  for (const b of $('captureSwitch').children) {
+    b.addEventListener('click', () => {
+      if (clip || busy) return;
+      state.capture = b.dataset.v;
+      save(); playClick(); updateUI();
+      if (state.capture === 'video') {
+        if (!videoSupported()) toast('This browser can\'t record video');
+        else toast('Video: tap to record up to 8 seconds with your lens & film', 2600);
+      }
+    });
+  }
   sh.addEventListener('contextmenu', (e) => e.preventDefault());
 
   $('btnFlip').addEventListener('click', async () => {
@@ -939,11 +1184,28 @@ function bindEvents() {
     bindEvents._cap = setTimeout(() => { finishDevelop(); rerenderPrint(); }, 220);
   });
   $('captionInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
-  $('dateToggle').addEventListener('change', (e) => {
+  const fillSel = (el, list) => { el.innerHTML = list.map((o) => `<option value="${o.id}">${o.name}</option>`).join(''); };
+  fillSel($('stampSel'), STAMP_MODES);
+  fillSel($('stampPosSel'), STAMP_POSITIONS);
+  $('stampSel').addEventListener('change', (e) => {
     if (!current) return;
-    current.rec.dateStamp = e.target.checked;
-    finishDevelop();
-    rerenderPrint();
+    current.rec.stamp = state.stamp = e.target.value;
+    current.rec.stampPos = $('stampPosSel').value;
+    save(); updateUI(); finishDevelop(); rerenderPrint();
+  });
+  $('stampPosSel').addEventListener('change', (e) => {
+    if (!current) return;
+    current.rec.stampPos = state.stampPos = e.target.value;
+    current.rec.stamp = $('stampSel').value;
+    if (current.rec.stamp === 'off') { current.rec.stamp = state.stamp = 'date'; $('stampSel').value = 'date'; }
+    save(); updateUI(); finishDevelop(); rerenderPrint();
+  });
+  $('btnPrintSound').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const v = $('printVideo');
+    v.muted = !v.muted;
+    $('btnPrintSound').textContent = v.muted ? '🔇' : '🔊';
+    if (v.paused) v.play().catch(() => {});
   });
   $('btnShare').addEventListener('click', async () => {
     if (!(await sharePrint())) { savePrint(); }
@@ -1001,6 +1263,7 @@ function bindEvents() {
   // Release the camera in the background; resume on return.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      if (clip) stopVideo();
       if (sourceKind === 'camera') { camera.stop(); sourceKind = 'none'; }
     } else if (wantCamera && sourceKind === 'none') {
       startCamera();
@@ -1010,8 +1273,48 @@ function bindEvents() {
   // Keyboard: space/enter = shutter (desktop).
   window.addEventListener('keydown', (e) => {
     if (overlayStack.length || e.target.tagName === 'INPUT') return;
-    if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); shoot(); }
+    if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); if (state.capture === 'video') toggleVideo(); else shoot(); }
   });
+}
+
+// ---------------- Date/time in the viewfinder ----------------
+function updateFinderStamp() {
+  const el = $('finderStamp');
+  const on = state.stamp !== 'off';
+  el.hidden = !on;
+  if (!on) return;
+  const border = state.stampPos === 'border';
+  el.classList.toggle('border', border);
+  el.textContent = border ? 'Printed on border: ' + formatStamp(new Date(), state.stamp, 'print') : formatStamp(new Date(), state.stamp, 'lcd');
+}
+
+// ---------------- Local storage & offline ----------------
+async function requestPersistence() {
+  try {
+    if (navigator.storage && navigator.storage.persist && !(await navigator.storage.persisted())) await navigator.storage.persist();
+  } catch {}
+}
+
+const mb = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.max(0.1, b / 1e6).toFixed(1) + ' MB');
+async function updateStorageInfo() {
+  const el = $('storageInfo');
+  const parts = [];
+  try {
+    const list = await album.all();
+    const vids = list.filter((r) => r.type === 'video').length;
+    parts.push(`${list.length - vids} photo print${list.length - vids === 1 ? '' : 's'} and ${vids} video${vids === 1 ? '' : 's'} saved in your album.`);
+  } catch {}
+  try {
+    if (navigator.storage && navigator.storage.estimate) {
+      const e = await navigator.storage.estimate();
+      parts.push(`Using ${mb(e.usage || 0)} of ${mb(e.quota || 0)} available.`);
+    }
+    if (navigator.storage && navigator.storage.persisted) {
+      parts.push((await navigator.storage.persisted()) ? 'Protected from automatic clean-up ✓' : 'Tip: install the app to protect your album from automatic clean-up.');
+    }
+  } catch {}
+  parts.push(navigator.serviceWorker && navigator.serviceWorker.controller ? 'Works offline ✓' : 'Offline mode will be ready next time you open the app.');
+  el.textContent = parts.join(' ');
 }
 
 // ---------------- Boot ----------------
@@ -1033,6 +1336,8 @@ async function boot() {
     return;
   }
   requestAnimationFrame(loop);
+  setInterval(updateFinderStamp, 15000);
+  if (isStandalone()) requestPersistence();
   // Open with the default rear camera, or the front one in selfie mode.
   await startCamera(mode().facing || state.facing || 'environment');
 
