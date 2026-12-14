@@ -1,7 +1,7 @@
 // Composes the final instant print: frame, photo, date imprint and handwritten caption.
 import { FORMATS, PX_PER_MM, DEFAULT_STAMP_FORMAT } from './presets.js';
 
-const CAPTION_FONT = '"Caveat", "Bradley Hand", "Segoe Print", "Marker Felt", "Comic Sans MS", cursive';
+const CAPTION_FONT = '"Personal Caption", "Pocket Marker", "Caveat", "Bradley Hand", "Segoe Print", "Marker Felt", "Comic Sans MS", cursive';
 
 function rng(seed) {
   let a = seed >>> 0;
@@ -423,11 +423,53 @@ export function drawSevenSeg(ctx, text, xRight, yBottom, h, color = 'rgba(255,14
   ctx.restore();
 }
 
+// Personal fonts stay on this device, separate from the versioned app cache.
+const FONT_CACHE = 'pocket-instant-caption';
+const FONT_KEY = new URL('../personal-caption', import.meta.url).href;
+let personalFont = null;
+let personalFontName = '';
+
+export function captionFontName() { return personalFontName; }
+
+async function readCaptionFont(data) {
+  return new FontFace('Personal Caption', await data.arrayBuffer()).load();
+}
+
+function useCaptionFont(face, name) {
+  if (personalFont) document.fonts.delete(personalFont);
+  if (face) document.fonts.add(face);
+  personalFont = face;
+  personalFontName = name;
+}
+
+async function restoreCaptionFont() {
+  const cached = await caches.match(FONT_KEY, { cacheName: FONT_CACHE });
+  if (cached) useCaptionFont(await readCaptionFont(cached), decodeURIComponent(cached.headers.get('X-Font-Name')));
+}
+
+export async function setCaptionFont(file) {
+  await ensureFonts();
+  const cache = await caches.open(FONT_CACHE);
+  if (!file) {
+    await cache.delete(FONT_KEY);
+    useCaptionFont(null, '');
+    return;
+  }
+  const face = await readCaptionFont(file);
+  const name = file.name.replace(/\.(ttf|otf|woff2?)$/i, '');
+  await cache.put(FONT_KEY, new Response(file, { headers: { 'X-Font-Name': encodeURIComponent(name) } }));
+  useCaptionFont(face, name);
+}
+
 let fontReady = null;
 export function ensureFonts() {
   if (!fontReady) {
     fontReady = (document.fonts && document.fonts.load)
-      ? document.fonts.load(`600 40px "Caveat"`).catch(() => {})
+      ? Promise.allSettled([
+          document.fonts.load('400 40px "Pocket Marker"'),
+          restoreCaptionFont(),
+          document.fonts.load('600 40px "Caveat"'),
+        ])
       : Promise.resolve();
   }
   return fontReady;
@@ -655,6 +697,8 @@ export async function composePrint(o) {
 
   if (frame.over) frame.over(ctx, g.W, g.H, px, rng((o.seed || 1234) + 99), g);
 
+  const caption = (o.caption || '').trim();
+
   // Border date: "Date Stamp" style uses a bold typewriter date; otherwise a lighter printed one.
   const borderDate = style === 'datestamp' || (stamp.mode !== 'off' && stamp.pos === 'border');
   if (borderDate) {
@@ -667,7 +711,7 @@ export async function composePrint(o) {
       ctx.font = `bold ${px * 3.3}px "Courier New", ui-monospace, monospace`;
       ctx.fillStyle = frame.ink === '#f1f1f1' || frame.ink === '#ffffff' ? '#f4f4f4' : '#161616';
       ctx.globalAlpha = 0.9;
-      ctx.fillText(text.replace(/ /g, '  '), g.ix + g.iw - px, g.bottom.y + g.bottom.h * 0.58);
+      ctx.fillText(text.replace(/ /g, '  '), g.ix + g.iw - px, caption ? g.H - px * 2.6 : g.bottom.y + g.bottom.h * 0.58);
     } else {
       ctx.font = `600 ${px * 2.4}px -apple-system, "Helvetica Neue", Arial, sans-serif`;
       ctx.fillStyle = frame.ink;
@@ -678,7 +722,6 @@ export async function composePrint(o) {
   }
 
   // Caption: in the cinematic bottom bar as a subtitle, otherwise handwritten on the border.
-  const caption = (o.caption || '').trim();
   if (caption && style === 'cinematic' && barH > px * 3) {
     ctx.save();
     let size = Math.min(barH * 0.42, px * 3);
@@ -690,22 +733,21 @@ export async function composePrint(o) {
     ctx.fillText(caption, win.x + win.w / 2, win.y + win.h - barH / 2);
     ctx.restore();
   } else if (caption) {
-    let size = px * 6.2;
-    const maxW = g.W - px * (style === 'datestamp' ? 30 : 8);
-    ctx.font = `600 ${size}px ${CAPTION_FONT}`;
-    while (ctx.measureText(caption).width > maxW && size > px * 2.5) {
-      size -= px * 0.25;
-      ctx.font = `600 ${size}px ${CAPTION_FONT}`;
-    }
-    ctx.fillStyle = frame.ink;
-    ctx.textAlign = style === 'datestamp' ? 'left' : 'center';
-    ctx.textBaseline = 'middle';
     ctx.save();
-    const lift = borderDate && style !== 'datestamp' ? px * 1.2 : 0;
-    const cx = style === 'datestamp' ? g.ix + px : g.W / 2;
-    ctx.translate(cx, g.bottom.y + g.bottom.h * 0.55 - lift);
+    ctx.font = `400 ${px * 8}px ${CAPTION_FONT}`;
+    ctx.fillStyle = frame.ink;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    // Fit the visible ink, including flourishes that extend outside the advance width.
+    const m = ctx.measureText(caption);
+    const inkW = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
+    const inkH = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+    const space = g.bottom.h - (borderDate ? px * 6 : 0);
+    const scale = Math.min(1, g.iw / inkW, (space - px * 2) / inkH);
+    ctx.translate(g.W / 2, g.bottom.y + space * 0.54);
     ctx.rotate(-0.012);
-    ctx.fillText(caption, 0, 0);
+    ctx.scale(scale, scale);
+    ctx.fillText(caption, m.actualBoundingBoxLeft - inkW / 2, m.actualBoundingBoxAscent - inkH / 2);
     ctx.restore();
   }
   return cv;

@@ -241,6 +241,16 @@
         <div class="seg" id="stampPosSeg"></div>
         <div class="seg" id="stampFmtSeg"></div>
       </div>
+      <div class="set-group">
+        <h3>Caption font</h3>
+        <div class="font-tools">
+          <span id="fontExample">Wish you were here</span>
+          <button class="btn" id="chooseFont">Choose font</button>
+          <button id="resetFont" hidden>Reset</button>
+        </div>
+        <input type="file" id="fontFile" accept=".ttf,.otf,.woff,.woff2,font/*" hidden>
+        <p id="fontInfo" role="status"></p>
+      </div>
       <div class="set-group list">
         <label class="row"><span>Print right after each shot <small>Off: check it on the screen, then pull the PRINT lever</small></span><input type="checkbox" id="setAutoPrint"></label>
         <label class="row"><span>Film pack mode <small>10 shots per pack</small></span><input type="checkbox" id="setPack"></label>
@@ -259,7 +269,7 @@
         <button class="btn primary wide" id="btnInstall" hidden>Install app</button>
         <p class="install-help" id="installHelp"></p>
       </div>
-      <p class="fine">Pocket Instant works fully offline once installed. Your photos and videos are saved only on this device.<br>Caption font: Caveat (SIL Open Font License).</p>
+      <p class="fine">Pocket Instant works fully offline once installed. Your photos and videos are saved only on this device.<br>Bundled fonts include Square Peg and Caveat (SIL Open Font License).</p>
     </div>
   </section>
 
@@ -306,7 +316,7 @@
       if (worker && window.isSecureContext) {
         try {
           const previous = worker.controller;
-          if (previous && (await caches.keys()).some(key => /^pocket-instant-v(?:[1-9]|10)$/.test(key))) {
+          if (previous && (await caches.keys()).some(key => /^pocket-instant-v(?:[1-9]|1[01])$/.test(key))) {
             worker.addEventListener('controllerchange', () => location.reload(), { once: true });
             if (worker.controller !== previous) return location.reload();
             const registration = await worker.register('sw.js');

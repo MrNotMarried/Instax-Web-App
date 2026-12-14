@@ -5,7 +5,7 @@ import {
 import { Renderer, cropFor } from './renderer.js';
 import { Camera } from './camera.js';
 import {
-  composePrint, geometry, photoWindow, photoWindowFrac, FRAMES, canvasToBlob, printToBlob, ensureFonts, formatStamp, stampOf,
+  composePrint, geometry, photoWindow, photoWindowFrac, FRAMES, canvasToBlob, printToBlob, ensureFonts, captionFontName, setCaptionFont, formatStamp, stampOf,
 } from './print.js';
 import { ClipRecorder, renderVideoPrint, videoSupported, extFor } from './video.js';
 import { album } from './album.js';
@@ -1658,6 +1658,13 @@ function buildSettings() {
       el.appendChild(b);
     }
   };
+  $('chooseFont').addEventListener('click', () => $('fontFile').click());
+  $('fontFile').addEventListener('change', async (event) => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (file) await changeCaptionFont(file);
+  });
+  $('resetFont').addEventListener('click', () => changeCaptionFont(null));
   seg('stampSeg', STAMP_MODES, 'stamp');
   seg('stampPosSeg', STAMP_POSITIONS, 'stampPos');
   seg('stampFmtSeg', STAMP_FORMATS, 'stampFmt', (it) => formatStamp(new Date(), 'date', 'lcd', it.id));
@@ -1667,7 +1674,27 @@ function buildSettings() {
   bind('setHaptic', 'haptic');
 }
 
+function syncCaptionFont() {
+  const name = captionFontName();
+  $('fontInfo').textContent = name ? name + ' · Saved on this device' : 'Choose a TTF or OTF file to use on this device.';
+  $('resetFont').hidden = !name;
+}
+
+async function changeCaptionFont(file) {
+  $('chooseFont').disabled = $('resetFont').disabled = true;
+  try {
+    await setCaptionFont(file);
+    syncCaptionFont();
+    toast(file ? 'Caption font saved on this device' : 'Default caption font restored');
+  } catch {
+    toast(file ? 'Could not save that font. Try a TTF or OTF file.' : 'Could not remove the font');
+  } finally {
+    $('chooseFont').disabled = $('resetFont').disabled = false;
+  }
+}
+
 function syncSettings() {
+  ensureFonts().then(syncCaptionFont);
   markActive($('themeRow'), state.theme);
   for (const b of $('formatSeg').children) b.classList.toggle('active', b.dataset.v === state.format);
   for (const b of $('devSeg').children) b.classList.toggle('active', b.dataset.v === state.develop);
