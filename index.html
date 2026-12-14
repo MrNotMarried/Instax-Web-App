@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Pocket Instant</title>
+  <meta name="description" content="An instant-film camera in your pocket: live film and lens effects, framed prints that develop before your eyes.">
+  <meta name="theme-color" content="#f4c4cc">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Instant">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body data-theme="blush">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-flash" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z" fill="currentColor"/></symbol>
+      <symbol id="i-flash-off" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M3 3l18 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+      <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 9v4l3 2M9 2h6" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.7-1L15 3.4h-4l-.4 2.6a7 7 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7 7 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></symbol>
+      <symbol id="i-flip" viewBox="0 0 24 24"><path d="M4 8h11a5 5 0 0 1 5 5M20 16H9a5 5 0 0 1-5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M12 5l3 3-3 3M12 19l-3-3 3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="10" r="2" fill="currentColor"/><path d="M4 18l5-5 4 4 3-3 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+    </defs>
+  </svg>
+
+  <div id="app" class="app">
+    <header class="topbar">
+      <button class="pill" id="btnFlash" aria-label="Flash mode"><svg><use href="#i-flash"/></svg><span id="flashLabel">Auto</span></button>
+      <button class="pill" id="btnTimer" aria-label="Self-timer"><svg><use href="#i-timer"/></svg><span id="timerLabel">Off</span></button>
+      <div class="counter" id="packCounter" title="Shots left in film pack" hidden><span id="packNum">10</span></div>
+      <button class="pill" id="btnFormat" aria-label="Film format"><span class="fmt-glyph" id="fmtGlyph"></span><span id="formatLabel">Mini</span></button>
+      <button class="icon-btn" id="btnSettings" aria-label="Settings"><svg><use href="#i-gear"/></svg></button>
+    </header>
+
+    <main class="finder-area" id="finderArea">
+      <div class="finder" id="finder">
+        <canvas id="view"></canvas>
+        <div class="grid-overlay" id="gridOverlay" hidden></div>
+        <div class="badges" id="badges"></div>
+        <div class="countdown" id="countdown" hidden></div>
+        <div class="bulb-meter" id="bulbMeter" hidden><span></span></div>
+        <div class="finder-msg" id="finderMsg" hidden>
+          <div class="finder-msg-card">
+            <div class="big-emoji">📷</div>
+            <p id="finderMsgText">Allow camera access to start shooting.</p>
+            <button class="btn primary" id="btnEnableCam">Enable camera</button>
+            <button class="btn ghost" id="btnImportAlt">Print a photo from your library</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <section class="controls">
+      <div class="dial" aria-label="Lighten / darken">
+        <span class="dial-end">◐ Darker</span>
+        <input type="range" id="exposure" min="-2" max="2" step="0.5" value="0">
+        <span class="dial-end">Lighter ◑</span>
+      </div>
+
+      <nav class="tabs" id="tabs" role="tablist">
+        <button role="tab" data-tab="body">Camera</button>
+        <button role="tab" data-tab="mode">Mode</button>
+        <button role="tab" data-tab="lens" class="active">Lens</button>
+        <button role="tab" data-tab="film">Film</button>
+        <button role="tab" data-tab="gel">Flash Gel</button>
+      </nav>
+      <div class="picker" id="picker" role="listbox"></div>
+
+      <div class="shutter-row">
+        <div class="side">
+          <button class="album-btn" id="btnAlbum" aria-label="Open album"><span class="album-thumb" id="albumThumb"></span><span class="album-count" id="albumCount" hidden></span></button>
+          <button class="icon-btn small" id="btnImport" aria-label="Print a photo from your library"><svg><use href="#i-image"/></svg></button>
+        </div>
+        <button class="shutter" id="btnShutter" aria-label="Take photo"><span></span></button>
+        <div class="side right">
+          <button class="icon-btn" id="btnFlip" aria-label="Switch camera"><svg><use href="#i-flip"/></svg></button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <video id="video" playsinline muted autoplay></video>
+  <div id="flashOverlay" class="flash-overlay"></div>
+
+  <!-- Print view: eject + develop, frame editing -->
+  <section id="printView" class="overlay print-view" hidden>
+    <div class="slot" id="slot"></div>
+    <div class="print-stage" id="printStage">
+      <div class="print" id="printEl">
+        <img id="printImg" alt="Your instant print">
+        <canvas id="developPhoto" class="develop-photo"></canvas>
+        <div id="developVeil" class="develop-veil"></div>
+        <div class="gloss"></div>
+      </div>
+      <p class="develop-hint" id="developHint">Developing… tap to skip</p>
+    </div>
+    <div class="print-tools">
+      <div class="frame-strip" id="frameStrip"></div>
+      <div class="caption-row">
+        <input id="captionInput" type="text" maxlength="40" placeholder="Write a caption…" autocomplete="off">
+        <label class="toggle"><input type="checkbox" id="dateToggle"><span>Date</span></label>
+      </div>
+      <div class="print-actions">
+        <button class="btn ghost danger" id="btnDelete" hidden><svg><use href="#i-trash"/></svg>Delete</button>
+        <button class="btn ghost" id="btnDownload"><svg><use href="#i-download"/></svg>Save</button>
+        <button class="btn ghost" id="btnShare"><svg><use href="#i-share"/></svg>Share</button>
+        <button class="btn primary" id="btnDone">Done</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Album -->
+  <section id="albumView" class="overlay album-view" hidden>
+    <header class="sheet-head">
+      <button class="icon-btn" id="btnAlbumBack" aria-label="Back"><svg><use href="#i-back"/></svg></button>
+      <h2>Album <small id="albumTotal"></small></h2>
+      <span class="spacer"></span>
+    </header>
+    <div class="album-grid" id="albumGrid"></div>
+    <div class="album-empty" id="albumEmpty" hidden>
+      <div class="big-emoji">🖼️</div>
+      <p>No prints yet. Go take some!</p>
+    </div>
+  </section>
+
+  <!-- Settings -->
+  <section id="settingsView" class="overlay settings-view" hidden>
+    <header class="sheet-head">
+      <button class="icon-btn" id="btnSettingsBack" aria-label="Close settings"><svg><use href="#i-close"/></svg></button>
+      <h2>Settings</h2>
+      <span class="spacer"></span>
+    </header>
+    <div class="settings-body">
+      <div class="set-group">
+        <h3>Camera colour</h3>
+        <div class="theme-row" id="themeRow"></div>
+      </div>
+      <div class="set-group">
+        <h3>Film format</h3>
+        <div class="seg" id="formatSeg"></div>
+      </div>
+      <div class="set-group">
+        <h3>Developing speed</h3>
+        <div class="seg" id="devSeg">
+          <button data-v="instant">Instant</button>
+          <button data-v="quick">Quick · 8s</button>
+          <button data-v="real">Real · 90s</button>
+        </div>
+      </div>
+      <div class="set-group list">
+        <label class="row"><span>Film pack mode <small>10 shots per pack</small></span><input type="checkbox" id="setPack"></label>
+        <label class="row"><span>Date imprint on new prints</span><input type="checkbox" id="setDate"></label>
+        <label class="row"><span>Mirror selfies</span><input type="checkbox" id="setMirror"></label>
+        <label class="row"><span>Grid lines</span><input type="checkbox" id="setGrid"></label>
+        <label class="row"><span>Sounds</span><input type="checkbox" id="setSound"></label>
+        <label class="row"><span>Vibration</span><input type="checkbox" id="setHaptic"></label>
+      </div>
+      <div class="set-group">
+        <h3>Install on your phone</h3>
+        <button class="btn primary wide" id="btnInstall" hidden>Install app</button>
+        <p class="install-help" id="installHelp"></p>
+      </div>
+      <p class="fine">Pocket Instant works offline. Your photos stay on this device. <br>Caption font: Caveat (SIL Open Font License).</p>
+    </div>
+  </section>
+
+  <!-- Film pack empty -->
+  <section id="packView" class="overlay pack-view" hidden>
+    <div class="pack-card">
+      <div class="pack-art"><div class="cartridge"><span>10</span></div></div>
+      <h2>Out of film!</h2>
+      <p>Load a fresh 10-shot pack to keep shooting.</p>
+      <button class="btn primary wide" id="btnLoadPack">Load new pack</button>
+      <button class="btn ghost wide" id="btnPackCancel">Not now</button>
+    </div>
+  </section>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <input type="file" id="fileInput" accept="image/*" hidden>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

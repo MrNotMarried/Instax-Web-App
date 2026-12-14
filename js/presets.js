@@ -1,0 +1,103 @@
+// Formats, films, lenses, shooting modes, flash gels and camera "bodies".
+
+// Print geometry in millimetres (real instant film proportions).
+export const FORMATS = {
+  mini:   { id: 'mini',   name: 'Mini',   dims: '54×86',  film: [54, 86],  img: [46, 62], side: 4,   top: 6 },
+  square: { id: 'square', name: 'Square', dims: '72×86',  film: [72, 86],  img: [62, 62], side: 5,   top: 7 },
+  wide:   { id: 'wide',   name: 'Wide',   dims: '108×86', film: [108, 86], img: [99, 62], side: 4.5, top: 6.5 },
+};
+export const FORMAT_ORDER = ['mini', 'square', 'wide'];
+
+// Pixels per millimetre for saved prints.
+export const PX_PER_MM = 16;
+
+// Base film parameters; every film overrides some of these.
+export const FILM_BASE = {
+  exposure: 0, contrast: 1, saturation: 1, temp: 0, tint: 0, fade: 0,
+  sepia: 0, mono: 0, grain: 0.035, vignette: 0.15, split: 0,
+  shadow: [0.5, 0.5, 0.5], highlight: [0.5, 0.5, 0.5],
+};
+
+export const FILMS = [
+  { id: 'natural', name: 'Natural', swatch: 'linear-gradient(135deg,#f6d6a8,#7fb6d8)', p: { contrast: 1.05, saturation: 1.06, temp: 0.03 } },
+  { id: 'vivid', name: 'Vivid', swatch: 'linear-gradient(135deg,#ff3d6e,#ffd23d,#28c76f)', p: { contrast: 1.18, saturation: 1.5, vignette: 0.2 } },
+  { id: 'mono', name: 'Monochrome', swatch: 'linear-gradient(135deg,#eee,#333)', p: { mono: 1, contrast: 1.12, grain: 0.07 } },
+  { id: 'noir', name: 'Noir', swatch: 'linear-gradient(135deg,#fff,#000 70%)', p: { mono: 1, contrast: 1.65, exposure: -0.15, grain: 0.1, vignette: 0.45 } },
+  { id: 'sepia', name: 'Sepia', swatch: 'linear-gradient(135deg,#f1dcb4,#6b4a26)', p: { sepia: 1, contrast: 1.05, fade: 0.06, grain: 0.06, vignette: 0.25 } },
+  { id: 'retro', name: 'Retro', swatch: 'linear-gradient(135deg,#f3c98b,#4f8a8b)', p: { saturation: 0.82, fade: 0.12, temp: 0.14, split: 0.35, shadow: [0.25, 0.5, 0.55], highlight: [0.75, 0.6, 0.35], contrast: 1.06, vignette: 0.3 } },
+  { id: 'faded-green', name: 'Faded Green', swatch: 'linear-gradient(135deg,#e3edc4,#5e8a6a)', p: { saturation: 0.75, fade: 0.15, tint: -0.3, split: 0.35, shadow: [0.3, 0.55, 0.42], highlight: [0.6, 0.62, 0.42] } },
+  { id: 'soft-magenta', name: 'Soft Magenta', swatch: 'linear-gradient(135deg,#ffd6ec,#9a5a9e)', p: { tint: 0.3, saturation: 0.9, fade: 0.1, split: 0.35, shadow: [0.55, 0.35, 0.55], highlight: [0.65, 0.52, 0.6], contrast: 0.95 } },
+  { id: 'warm', name: 'Warm Tone', swatch: 'linear-gradient(135deg,#ffd59a,#d66b2c)', p: { temp: 0.6, saturation: 1.05, split: 0.15, highlight: [0.7, 0.55, 0.35] } },
+  { id: 'cool', name: 'Cool Blue', swatch: 'linear-gradient(135deg,#d7ecff,#2f5d9a)', p: { temp: -0.38, saturation: 0.95, split: 0.25, shadow: [0.3, 0.42, 0.65] } },
+  { id: 'pale', name: 'Pale', swatch: 'linear-gradient(135deg,#fbf3ea,#c8d4d9)', p: { saturation: 0.55, fade: 0.2, exposure: 0.3, contrast: 0.85, grain: 0.04 } },
+  { id: 'hi-key', name: 'Hi-Key', swatch: 'linear-gradient(135deg,#fff,#f6e3e8)', p: { exposure: 0.65, contrast: 0.8, saturation: 0.9, fade: 0.08, vignette: 0.05 } },
+  { id: 'cross', name: 'Cross-Process', swatch: 'linear-gradient(135deg,#fff36b,#1aa6a6)', p: { contrast: 1.3, saturation: 1.3, split: 0.6, shadow: [0.2, 0.55, 0.65], highlight: [0.8, 0.78, 0.3], tint: -0.1 } },
+  { id: 'expired', name: 'Expired', swatch: 'linear-gradient(135deg,#f5d08a,#8a5a9a)', p: { saturation: 0.7, fade: 0.18, tint: 0.15, temp: 0.2, grain: 0.14, split: 0.45, shadow: [0.55, 0.38, 0.65], highlight: [0.75, 0.65, 0.35], vignette: 0.4 } },
+  { id: 'night', name: 'Night', swatch: 'linear-gradient(135deg,#4b6cb7,#0b1026)', p: { exposure: -0.1, temp: -0.3, contrast: 1.25, saturation: 0.8, split: 0.4, shadow: [0.3, 0.35, 0.65], grain: 0.12, vignette: 0.35 } },
+];
+
+// Lens ids map to shader branches (see renderer.js LENS_CODE).
+export const LENSES = [
+  { id: 'standard', name: 'Standard', icon: '◯' },
+  { id: 'vignette', name: 'Vignette', icon: '◉' },
+  { id: 'soft', name: 'Soft Focus', icon: '✧' },
+  { id: 'fisheye', name: 'Fisheye', icon: '◍' },
+  { id: 'kaleido', name: 'Kaleidoscope', icon: '❋' },
+  { id: 'mirror', name: 'Mirror', icon: '⫷⫸' },
+  { id: 'partial-red', name: 'Partial Red', icon: '●', color: '#e2384a', hue: 0.0 },
+  { id: 'partial-yellow', name: 'Partial Yellow', icon: '●', color: '#f2c12e', hue: 0.14 },
+  { id: 'partial-green', name: 'Partial Green', icon: '●', color: '#3fae5a', hue: 0.33 },
+  { id: 'partial-blue', name: 'Partial Blue', icon: '●', color: '#3b7be0', hue: 0.6 },
+  { id: 'leak', name: 'Light Leak', icon: '☼' },
+  { id: 'zoomblur', name: 'Zoom Blur', icon: '✺' },
+  { id: 'tunnel', name: 'Tunnel', icon: '◎' },
+  { id: 'closeup', name: 'Close-up', icon: '⊕' },
+];
+
+// Shooting modes. `adj` tweaks the film parameters; `zoom` multiplies the crop.
+export const MODES = [
+  { id: 'auto', name: 'Auto', icon: 'A', adj: {} },
+  { id: 'hikey', name: 'Hi-Key', icon: '☀', adj: { exposure: 0.5, contrast: 0.85, fade: 0.05 } },
+  { id: 'party', name: 'Party', icon: '✦', adj: { temp: 0.12, saturation: 1.1 }, flash: 'on' },
+  { id: 'landscape', name: 'Landscape', icon: '⛰', adj: { contrast: 1.08, saturation: 1.12, vignette: -0.05 } },
+  { id: 'macro', name: 'Macro', icon: '❀', adj: { exposure: 0.15 }, zoom: 1.6 },
+  { id: 'selfie', name: 'Selfie', icon: '☺', adj: { exposure: 0.3, contrast: 0.92 }, facing: 'user' },
+  { id: 'double', name: 'Double', icon: '◐', adj: {} },
+  { id: 'bulb', name: 'Bulb', icon: '☾', adj: {} },
+];
+
+export const GELS = [
+  { id: 'none', name: 'No Gel', rgb: [1, 1, 1], css: '#ffffff' },
+  { id: 'red', name: 'Red', rgb: [1, 0.35, 0.38], css: '#ff5a61' },
+  { id: 'orange', name: 'Orange', rgb: [1, 0.62, 0.3], css: '#ff9e4d' },
+  { id: 'yellow', name: 'Yellow', rgb: [1, 0.92, 0.42], css: '#ffeb6b' },
+  { id: 'green', name: 'Green', rgb: [0.5, 1, 0.55], css: '#80ff8c' },
+  { id: 'blue', name: 'Blue', rgb: [0.42, 0.65, 1], css: '#6ba6ff' },
+  { id: 'purple', name: 'Purple', rgb: [0.78, 0.45, 1], css: '#c773ff' },
+];
+
+// One-tap combinations, each with the feel of a different class of instant camera.
+export const BODIES = [
+  { id: 'everyday', name: 'Everyday Auto', desc: 'Point, shoot, print', set: { film: 'natural', lens: 'standard', mode: 'auto', flash: 'auto', gel: 'none', dateStamp: false, frame: 'classic' } },
+  { id: 'retro', name: 'Retro Analog', desc: 'Date stamp & vignette', set: { film: 'retro', lens: 'vignette', mode: 'auto', flash: 'auto', gel: 'none', dateStamp: true, frame: 'cream' } },
+  { id: 'hybrid', name: 'Hybrid Lab', desc: 'Vivid, sharp, digital-hybrid', set: { film: 'vivid', lens: 'standard', mode: 'auto', flash: 'off', gel: 'none', dateStamp: false, frame: 'black' } },
+  { id: 'party', name: 'Party Cam', desc: 'Flash + warm tones', set: { film: 'warm', lens: 'standard', mode: 'party', flash: 'on', gel: 'none', dateStamp: false, frame: 'confetti' } },
+  { id: 'selfie', name: 'Selfie Cam', desc: 'Soft, bright, mirrored', set: { film: 'hi-key', lens: 'soft', mode: 'selfie', flash: 'auto', gel: 'none', dateStamp: false, frame: 'blush' } },
+  { id: 'mono', name: 'Mono Classic', desc: 'Black & white', set: { film: 'mono', lens: 'vignette', mode: 'auto', flash: 'auto', gel: 'none', dateStamp: false, frame: 'classic' } },
+  { id: 'wide', name: 'Wide Explorer', desc: 'Wide format landscapes', set: { format: 'wide', film: 'vivid', lens: 'standard', mode: 'landscape', flash: 'off', gel: 'none', dateStamp: false, frame: 'classic' } },
+  { id: 'lofi', name: 'Lo-Fi Toy', desc: 'Leaks, fades & fun', set: { film: 'expired', lens: 'leak', mode: 'auto', flash: 'auto', gel: 'none', dateStamp: true, frame: 'kraft' } },
+];
+
+export const THEMES = [
+  { id: 'blush', name: 'Blush', css: '#f4c4cc' },
+  { id: 'mint', name: 'Mint', css: '#bfe6d4' },
+  { id: 'sky', name: 'Sky', css: '#bcd9f2' },
+  { id: 'lilac', name: 'Lilac', css: '#d6c8f0' },
+  { id: 'lemon', name: 'Lemon', css: '#f6e7a6' },
+  { id: 'cloud', name: 'Cloud', css: '#eeeeea' },
+  { id: 'charcoal', name: 'Charcoal', css: '#3a3b3f' },
+];
+
+export const DEVELOP_SPEEDS = { instant: 2, quick: 8, real: 90 };
+
+export const byId = (list, id) => list.find((x) => x.id === id) || list[0];
