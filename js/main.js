@@ -5,7 +5,7 @@ import {
 import { Renderer, cropFor } from './renderer.js';
 import { Camera } from './camera.js';
 import {
-  composePrint, geometry, photoWindow, photoWindowFrac, FRAMES, canvasToBlob, printToBlob, ensureFonts, captionFontName, setCaptionFont, formatStamp, stampOf,
+  composePrint, geometry, photoWindow, photoWindowFrac, FRAMES, canvasToBlob, printToBlob, ensureFonts, captionFontName, setCaptionFont, formatStamp, stampOf, drawSevenSeg, sevenSegWidth,
 } from './print.js';
 import { ClipRecorder, renderVideoPrint, videoSupported, extFor } from './video.js';
 import { album } from './album.js';
@@ -72,7 +72,8 @@ let startingCamera = false;
 let previewDirty = true;
 let clip = null;                // active video recording
 let pending = null;             // last shot, waiting for the print lever
-let shotsLeft = null;           // free storage, in shots
+let cancelCountdown = null;
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 let lensDial = null, filmDial = null;
 const OVERLAY_PX = 12;          // px/mm for video-print frames
 const COLLODION_CSS = 'grayscale(1) sepia(.45) contrast(1.2) brightness(.95)';
@@ -178,7 +179,8 @@ function fitFinder() {
   const finder = $('finder');
   finder.style.width = w + 'px';
   finder.style.height = h + 'px';
-  finder.style.setProperty('--stamp-fs', Math.max(9, Math.min(20, w * 0.05)).toFixed(1) + 'px');
+  finder.style.setProperty('--stamp-fs', clamp(h * .039, 10, 20).toFixed(1) + 'px');
+  finder.style.setProperty('--letterbox', Math.max(0, (lh - h) / 2) + 'px');
   let dpr = sourceKind === 'image' ? 2 : Math.min(window.devicePixelRatio || 1, 2);
   const maxPixels = 1.3e6;
   if (w * h * dpr * dpr > maxPixels) dpr = Math.sqrt(maxPixels / (w * h));
@@ -189,6 +191,7 @@ function fitFinder() {
 function loop() {
   requestAnimationFrame(loop);
   if (!renderer || document.hidden) return;
+  if (!busy && (!$('review').hidden || (overlayStack.length && $('effects').hidden))) return;
   const src = currentSource();
   if (!src) return;
   if (src === video && (video.readyState < 2 || !video.videoWidth)) return;
@@ -214,6 +217,8 @@ function showFinderMsg(text, showEnable = true) {
 async function startCamera(facing = state.facing) {
   if (startingCamera || busy || clip) return false;
   startingCamera = true;
+  $('useCamera').disabled = true;
+  $('useCamera').querySelector('span').textContent = 'Opening…';
   const previous = importCanvas;
   try {
     if (!Camera.supported()) throw new Error('Camera unavailable');
@@ -252,6 +257,8 @@ async function startCamera(facing = state.facing) {
     return false;
   } finally {
     startingCamera = false;
+    $('useCamera').disabled = false;
+    $('useCamera').querySelector('span').textContent = 'Use camera';
   }
 }
 
@@ -318,17 +325,46 @@ function renderCapture(extra = {}) {
   return renderer.capture(p, w, h);
 }
 
-async function countdown(sec) {
-  const el = $('countdown');
-  el.hidden = false;
-  for (let i = sec; i > 0; i--) {
-    el.textContent = i;
-    el.classList.remove('tick'); void el.offsetWidth; el.classList.add('tick');
-    playBeep(i <= 2);
-    haptic(15);
-    await wait(1000);
+// Keep the shutter available to cancel a timer or finish a recording.
+function setBusy(value) {
+  busy = value;
+  for (const el of document.querySelectorAll('.top-plate, .hud, .controls > :not(.shutter-unit)')) {
+    el.inert = value;
   }
-  el.hidden = true;
+}
+
+function countdown(sec) {
+  const el = $('countdown');
+  const shutter = $('btnShutter');
+  el.hidden = $('cancelTimer').hidden = false;
+  shutter.setAttribute('aria-label', 'Cancel timer');
+  return new Promise(resolve => {
+    let timer;
+    function end(completed) {
+      clearTimeout(timer);
+      cancelCountdown = null;
+      el.hidden = $('cancelTimer').hidden = true;
+      shutter.setAttribute('aria-label', state.capture === 'photo' ? 'Take photo' : 'Record video');
+      resolve(completed);
+    }
+    cancelCountdown = () => end(false);
+    function tick() {
+      if (document.hidden || !hasSource()) return end(false);
+      if (!sec) return end(true);
+      el.textContent = sec;
+      el.classList.remove('tick'); void el.offsetWidth; el.classList.add('tick');
+      playBeep(sec <= 2);
+      haptic(15);
+      sec--;
+      timer = setTimeout(tick, 1000);
+    }
+    tick();
+  });
+}
+
+function shutterBlink() {
+  if (reduceMotion.matches) return;
+  $('finder').animate([{ opacity: .08 }, { opacity: 1 }], { duration: 155, easing: 'ease-in' });
 }
 
 function hasSource() {
@@ -344,14 +380,14 @@ function checkPack() {
 }
 
 async function shoot() {
-  if (busy || bulb) return;
+  if (busy || bulb || startingCamera) return;
   hideReview();
   if (!hasSource()) { toast('Start the camera or import a photo first'); return; }
   if (!checkPack()) return;
-  busy = true;
+  setBusy(true);
   $('btnShutter').classList.add('busy');
   try {
-    if (state.timer && sourceKind === 'camera') await countdown(state.timer);
+    if (state.timer && sourceKind === 'camera' && !(await countdown(state.timer))) return;
     if (twoKind() && !firstShot) {
       takeFirstExposure();
       return;
@@ -359,16 +395,17 @@ async function shoot() {
     const flash = await fireFlash();
     playShutter();
     haptic(35);
-    const photo = renderCapture({ flash: flash.power });
-    await flash.off();
-    if (!flash.power) blink(0.55);
+    let photo;
+    try { photo = renderCapture({ flash: flash.power }); }
+    finally { await flash.off(); }
+    if (!flash.power) shutterBlink();
     firstShot = null;
     await finishShot(photo);
   } catch (e) {
     console.error(e);
     toast('Something went wrong taking that photo');
   } finally {
-    busy = false;
+    setBusy(false);
     $('btnShutter').classList.remove('busy');
     updateUI();
   }
@@ -385,18 +422,18 @@ function takeFirstExposure() {
   renderer.uploadSecond(c);
   playShutter();
   haptic(25);
-  blink(0.5);
+  shutterBlink();
   toast(twoKind() === 2 ? 'Top half captured. Frame the bottom half' : 'First exposure done. Now frame the second shot');
   updateUI();
 }
 
 // ---- Bulb (long exposure) ----
 function startBulb() {
-  if (busy || bulb) return;
+  if (busy || bulb || startingCamera) return;
   hideReview();
   if (sourceKind !== 'camera' || !hasSource()) { toast('Bulb mode needs the camera'); return; }
   if (!checkPack()) return;
-  busy = true;
+  setBusy(true);
   const [w, h] = srcDims(video);
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
@@ -423,7 +460,7 @@ async function finishBulb() {
   $('bulbMeter').hidden = true;
   if (elapsed < 120) {
     // A quick tap: treat as a normal shot.
-    bulb = null; busy = false; uploadedSrc = null;
+    bulb = null; setBusy(false); uploadedSrc = null;
     return shoot();
   }
   try {
@@ -445,7 +482,7 @@ async function finishBulb() {
     toast('Something went wrong with that exposure');
   } finally {
     bulb = null;
-    busy = false;
+    setBusy(false);
     updateUI();
   }
 }
@@ -467,7 +504,6 @@ async function storeShot(rec, photo) {
   sessionSeed = Math.random();
   refreshAlbumButton();
   requestPersistence();
-  updateShotsLeft();
   if (state.autoPrint) {
     pending = null;
     await openPrint(rec, { photo, printCanvas, animate: true });
@@ -494,21 +530,26 @@ function showReview(src) {
   if (sw / sh > ra) cw = sh * ra; else ch = sw / ra;
   ctx.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, rc.width, rc.height);
   rc.hidden = false;
-  $('reviewTag').hidden = false;
+  $('reviewBar').hidden = false;
+  $('lcd').classList.add('reviewing');
+  $('reviewStatus').textContent = pending.rec.id != null ? 'In album' : 'Unsaved';
+  updateFinderStamp();
   clearTimeout(showReview._t);
   showReview._t = setTimeout(hideReview, 6000);
 }
 function hideReview() {
+  if ($('review').hidden) return;
   clearTimeout(showReview._t);
   $('review').hidden = true;
-  $('reviewTag').hidden = true;
+  $('reviewBar').hidden = true;
+  $('lcd').classList.remove('reviewing');
+  updateFinderStamp();
 }
 
 // ---------------- Print lever ----------------
-let leverBusy = false;
 async function pullLever() {
-  if (leverBusy || overlayStack.length) return;
-  leverBusy = true;
+  if (busy || overlayStack.length) return;
+  setBusy(true);
   const lever = $('btnLever');
   lever.classList.add('pulled');
   playClick();
@@ -522,16 +563,16 @@ async function pullLever() {
       if (list.length) target = { rec: list[0] };
     }
     if (!target) { toast('Take a photo first, then pull the lever to print it'); return; }
-    pending = null;
     hideReview();
     const photo = target.photo || await blobToImage(target.rec.photo);
     const printCanvas = target.printCanvas || await blobToImage(target.rec.print);
     await openPrint(target.rec, { photo, printCanvas, animate: true });
+    pending = null;
   } catch (e) {
     console.error(e);
     toast('Couldn\'t print that one');
   } finally {
-    leverBusy = false;
+    setBusy(false);
     updateUI();
   }
 }
@@ -548,15 +589,19 @@ async function getMic() {
 }
 
 async function toggleVideo() {
+  if (startingCamera) return;
   if (clip) { if (clip.rec.elapsed >= 1) stopVideo(); return; }
   if (busy) return;
   hideReview();
   if (!videoSupported()) { toast('This browser can\'t record video'); return; }
   if (sourceKind !== 'camera' || !hasSource()) { toast('Video needs the camera. Tap ⟲ on the screen to switch back'); return; }
   if (!checkPack()) return;
-  busy = true;
+  setBusy(true);
   try {
-    if (state.timer) await countdown(state.timer);
+    if (state.timer && !(await countdown(state.timer))) {
+      setBusy(false);
+      return;
+    }
     if (lens().two || state.mode === 'bulb') toast(`${lens().two ? lens().name : mode().name} is for photos, so recording without it`);
     const audio = await getMic();
     let torch = false;
@@ -575,7 +620,7 @@ async function toggleVideo() {
     console.error(e);
     toast('Couldn\'t start recording');
     clip = null;
-    busy = false;
+    setBusy(false);
   }
 }
 
@@ -611,7 +656,7 @@ async function stopVideo() {
     console.error(e);
     toast('That recording didn\'t work. Please try again');
   } finally {
-    busy = false;
+    setBusy(false);
     updateUI();
   }
 }
@@ -627,14 +672,25 @@ async function finishVideo({ blob, mime, duration }, poster, created) {
 // ---------------- Overlays & history (Android back button) ----------------
 const overlayStack = [];
 function pushOverlay(el, onClose) {
+  const previous = document.activeElement;
+  const behind = el === $('effects')
+    ? [$('screenArea'), document.querySelector('.top-plate')]
+    : [overlayStack.at(-1)?.el || $('app')];
+  for (const layer of behind) layer.inert = true;
   el.hidden = false;
-  overlayStack.push({ el, onClose });
+  overlayStack.push({ el, onClose, behind, previous });
+  el.tabIndex = -1;
+  el.focus({ preventScroll: true });
   history.pushState({ overlay: overlayStack.length }, '');
 }
 function closeTopOverlay() { if (overlayStack.length) history.back(); }
 window.addEventListener('popstate', () => {
   const top = overlayStack.pop();
-  if (top) { top.el.hidden = true; top.onClose && top.onClose(); }
+  if (!top) return;
+  top.el.hidden = true;
+  for (const layer of top.behind) layer.inert = false;
+  top.previous?.focus({ preventScroll: true });
+  top.onClose?.();
 });
 
 // ---------------- Print view ----------------
@@ -670,10 +726,11 @@ function layoutPrint() {
   const g = geometry(rec.format, 1);
   const stage = $('printStage');
   const availW = Math.min(window.innerWidth, stage.clientWidth || window.innerWidth) - 48;
-  const availH = Math.max(160, stage.clientHeight - 50);
+  const availH = Math.max(80, stage.clientHeight - 66);
   let w = availW, h = w * g.H / g.W;
   if (h > availH) { h = availH; w = h * g.W / g.H; }
   const el = $('printEl');
+  $('slot').style.width = Math.round(w) + 20 + 'px';
   el.style.width = Math.round(w) + 'px';
   el.style.height = Math.round(h) + 'px';
   placeAt($('developPhoto'), g.frac);
@@ -684,7 +741,11 @@ function layoutPrint() {
 }
 
 function markActive(container, id) {
-  for (const el of container.children) el.classList.toggle('active', el.dataset.id === id);
+  for (const el of container.children) {
+    const active = (el.dataset.id ?? el.dataset.v) === id;
+    el.classList.toggle('active', active);
+    el.setAttribute('aria-pressed', String(active));
+  }
 }
 
 function buildPrintStrips() {
@@ -779,6 +840,8 @@ function syncPrintTools(rec) {
   $('stampFmtSel').value = st.fmt;
 }
 
+const albumStatus = rec => rec.id == null ? 'Unsaved · Save a copy' : 'In album';
+
 async function openPrint(rec, opts = {}) {
   current = { rec, photo: opts.photo || await blobToImage(rec.photo), fromAlbum: !!opts.fromAlbum };
   setPrintImage(rec.print);
@@ -787,7 +850,8 @@ async function openPrint(rec, opts = {}) {
   syncPrintTools(rec);
   $('btnDelete').hidden = !opts.fromAlbum;
   setupPrintVideo(current);
-  $('developHint').textContent = '';
+  $('developHint').textContent = albumStatus(rec);
+  $('printView').classList.toggle('from-album', !!opts.fromAlbum);
   const el = $('printEl');
   el.classList.remove('ejecting', 'settled');
   $('developPhoto').hidden = true;
@@ -811,9 +875,16 @@ function setupPrintVideo(cur) {
   if (!isVideo) { v.removeAttribute('src'); v.load(); return; }
   cur.clipUrl = URL.createObjectURL(cur.rec.clip);
   v.muted = true;
-  $('btnPrintSound').textContent = '🔇';
+  syncPrintSound();
   v.src = cur.clipUrl;
   prepareOverlay(cur);
+}
+
+function syncPrintSound() {
+  const muted = $('printVideo').muted;
+  const button = $('btnPrintSound');
+  button.querySelector('use').setAttribute('href', muted ? '#i-muted' : '#i-sound');
+  button.setAttribute('aria-label', muted ? 'Unmute video' : 'Mute video');
 }
 
 async function prepareOverlay(cur) {
@@ -857,17 +928,24 @@ function startDevelop(printCanvas) {
   veil.hidden = false; veil.style.opacity = '1';
   dp.style.filter = 'grayscale(1) contrast(.3) brightness(1.6)';
   const el = $('printEl');
-  const ejectDur = 1.5;
+  const ejectDur = reduceMotion.matches ? 0 : 1.5;
   el.style.setProperty('--eject-dur', ejectDur + 's');
   el.classList.add('ejecting');
-  playMotor(ejectDur);
+  const stopMotor = playMotor(ejectDur || .4);
   haptic([20, 40, 20, 40, 20]);
   const dur = (DEVELOP_SPEEDS[state.develop] || 8) * 1000;
-  const ds = developState = { start: performance.now() + ejectDur * 1000, dur, raf: 0, shook: false };
-  $('developHint').textContent = 'Developing… tap the print to skip';
+  const ds = developState = { start: performance.now() + ejectDur * 1000, dur, raf: 0, shook: false, stopMotor };
+  $('skipDevelop').hidden = false;
+  $('developHint').textContent = 'Printing…';
+  $('printView').classList.add('developing');
   const step = () => {
     if (developState !== ds) return;
     const t = clamp((performance.now() - ds.start) / ds.dur, 0, 1);
+    const left = Math.ceil((1 - t) * ds.dur / 1000);
+    if (t > 0 && left !== ds.left) {
+      ds.left = left;
+      $('developHint').textContent = 'Developing · ' + left + 's';
+    }
     const sm = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
     const veilO = 1 - sm(0.0, 0.5, t);
     const p = sm(0.12, 1.0, t);
@@ -882,13 +960,19 @@ function startDevelop(printCanvas) {
 function finishDevelop(silent) {
   if (!developState) return;
   cancelAnimationFrame(developState.raf);
+  developState.stopMotor?.();
+  $('skipDevelop').hidden = true;
+  $('printView').classList.remove('developing');
   developState = null;
   $('developPhoto').hidden = true;
   $('developVeil').hidden = true;
   const el = $('printEl');
   el.classList.remove('ejecting');
   el.classList.add('settled');
-  if (!silent) { $('developHint').textContent = ''; playPrintVideo(); }
+  if (!silent) {
+    $('developHint').textContent = albumStatus(current.rec);
+    playPrintVideo();
+  }
 }
 
 // Playful response to shaking a developing print.
@@ -899,7 +983,7 @@ window.addEventListener('devicemotion', (e) => {
   const mag = Math.hypot(a.x || 0, a.y || 0, a.z || 0);
   if (mag > (e.acceleration ? 18 : 28)) {
     developState.shook = true;
-    toast('Psst… no need to shake it. It develops all on its own 😉', 3200);
+    toast('Keep the print still while it develops.', 3200);
   }
 });
 
@@ -928,6 +1012,7 @@ async function ensureVideoExport() {
   setActionsDisabled(true);
   const hint = $('developHint');
   try {
+    finishDevelop();
     if (!cur.overlay) await prepareOverlay(cur);
     const style = cur.rec.style || 'normal';
     const res = await renderVideoPrint({
@@ -937,11 +1022,11 @@ async function ensureVideoExport() {
       onProgress: (p) => { if (current === cur) hint.textContent = `Making your video print… ${Math.round(p * 100)}%`; },
     });
     cur.exported = res;
-    if (current === cur) hint.textContent = '';
+    if (current === cur) hint.textContent = albumStatus(cur.rec);
   } catch (e) {
     console.error(e);
     toast('Couldn\'t make the video print');
-    if (current === cur) hint.textContent = '';
+    if (current === cur) hint.textContent = albumStatus(cur.rec);
   } finally {
     cur.exporting = false;
     setActionsDisabled(false);
@@ -1013,6 +1098,8 @@ async function renderAlbum() {
   let list = [];
   try { list = await album.all(); } catch (e) { toast('Couldn\'t open the album'); }
   $('albumEmpty').hidden = list.length > 0;
+  grid.hidden = !list.length;
+  document.querySelector('.album-note').hidden = !list.length;
   $('albumTotal').textContent = list.length ? `· ${list.length}` : '';
   for (const rec of list) {
     const b = document.createElement('button');
@@ -1021,7 +1108,7 @@ async function renderAlbum() {
     const img = document.createElement('img');
     const u = URL.createObjectURL(rec.print);
     albumUrls.push(u);
-    img.src = u; img.alt = rec.caption || 'Instant print'; img.loading = 'lazy';
+    img.src = u; img.alt = rec.caption || 'Print from ' + new Date(rec.created).toLocaleString(); img.loading = 'lazy';
     b.appendChild(img);
     if (rec.type === 'video') {
       const vb = document.createElement('span');
@@ -1046,6 +1133,7 @@ const TWO_TIPS = {
   2: 'Take the top photo first, then the bottom photo',
 };
 function setLens(id, quiet) {
+  hideReview();
   if (state.lens === id) return;
   const prevTwo = lens().two || 0;
   state.lens = id;
@@ -1061,18 +1149,21 @@ function lensTip() {
   else if (l.two) toast(`${l.name} is for photos. Videos record without it`, 2600);
 }
 function setFilm(id) {
+  hideReview();
   if (state.film === id) return;
   state.film = id;
   save();
   updateUI();
 }
 function setDegree(v) {
+  hideReview();
   state.degrees[state.lens] = Math.round(clamp(v, 0, 1) * 100) / 100;
   clearTimeout(setDegree._t);
   setDegree._t = setTimeout(save, 250);
   updateUI();
 }
 function resetDials() {
+  hideReview();
   const changed = state.lens !== 'normal' || state.film !== 'normal';
   state.lens = 'normal';
   state.film = 'normal';
@@ -1241,15 +1332,22 @@ function optGrid(parent, list, { isActive, onPick, sw, swStyle, sub, wide }) {
     const s = document.createElement('span');
     s.className = 'sw';
     const t = sw ? sw(it) : '';
-    if (t) s.textContent = t;
+    b.setAttribute('aria-pressed', String(isActive(it)));
+    if (list === MODES || list === STYLES) {
+      s.innerHTML = `<svg aria-hidden="true"><use href="#i-${it.id}"/></svg>`;
+    } else if (t) s.textContent = t;
     const st = swStyle && swStyle(it);
     if (st) Object.assign(s.style, st);
     const n = document.createElement('span');
-    n.textContent = it.name;
+    n.textContent = wide ? '' : it.name;
     const sb = sub && sub(it);
     if (sb) { const sm = document.createElement('small'); sm.textContent = sb; n.appendChild(sm); }
     b.append(s, n);
-    b.addEventListener('click', () => { playClick(); haptic(8); onPick(it); renderSheet(); });
+    b.addEventListener('click', () => {
+      const i = Array.from(parent.querySelectorAll('.opt')).indexOf(b);
+      playClick(); haptic(8); onPick(it); renderSheet();
+      parent.querySelectorAll('.opt')[i]?.focus({ preventScroll: true });
+    });
     grid.appendChild(b);
   }
   parent.appendChild(grid);
@@ -1323,7 +1421,8 @@ function openEffects(kind) {
     });
     if (isLens) {
       $('effectDegree').replaceChildren();
-      degreeSlider($('effectDegree'));
+      if (item.id === 'normal') $('effectDegree').textContent = 'Swipe to preview lenses';
+      else degreeSlider($('effectDegree'));
     }
   }
 
@@ -1379,7 +1478,6 @@ function openEffects(kind) {
   $('effectDone').addEventListener('click', closeTopOverlay, { signal });
   $('effectScrim').addEventListener('click', closeTopOverlay, { signal });
   picker.addEventListener('keydown', e => {
-    if (e.key === 'Escape') closeTopOverlay();
     if (e.target.tagName === 'INPUT') return;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
@@ -1437,12 +1535,12 @@ function applyBody(b) {
 function openMenu() {
   openSheet('Menu', (body) => {
     secTitle(body, 'Shooting mode');
-    optGrid(body, MODES, { isActive: (m) => m.id === state.mode, onPick: (m) => setMode(m.id), sw: (m) => m.icon });
-    secTitle(body, 'Film style · how the print is laid out');
-    optGrid(body, STYLES, { isActive: (s) => s.id === state.style, onPick: (s) => { state.style = s.id; save(); updateUI(); }, sw: (s) => s.icon });
-    secTitle(body, 'Brightness & degree');
+    optGrid(body, MODES, { isActive: (m) => m.id === state.mode, onPick: (m) => setMode(m.id) });
+    secTitle(body, 'Print layout');
+    optGrid(body, STYLES, { isActive: (s) => s.id === state.style, onPick: (s) => { state.style = s.id; save(); updateUI(); } });
+    secTitle(body, 'Exposure & lens');
     exposureSlider(body);
-    degreeSlider(body);
+    if (state.lens !== 'normal') degreeSlider(body);
     secTitle(body, 'Flash colour gel');
     optGrid(body, GELS, {
       isActive: (g) => g.id === state.gel,
@@ -1467,6 +1565,7 @@ function openMenu() {
 
 // ---------------- Brightness thumbwheel ----------------
 function setExposure(v) {
+  hideReview();
   state.exposure = clamp(Math.round(v * 2) / 2, -2, 2);
   save();
   updateUI();
@@ -1513,6 +1612,7 @@ function updateUI() {
   $('formatLabel').textContent = fmt().name.toUpperCase();
   $('fmtGlyph').className = 'fmt-glyph ' + state.format;
   const isVideo = state.capture === 'video';
+  $('btnCapture').querySelector('use').setAttribute('href', isVideo ? '#i-video' : '#i-camera');
   $('captureLabel').textContent = isVideo ? 'VIDEO' : '';
   $('useCamera').hidden = sourceKind !== 'image';
   $('btnFlip').hidden = sourceKind !== 'camera';
@@ -1521,8 +1621,8 @@ function updateUI() {
   $('btnCapture').setAttribute('aria-pressed', String(isVideo));
   $('sourceLabel').textContent = sample ? 'SAMPLE' : sourceKind === 'image' ? 'LIBRARY' : '';
   $('btnCapture').classList.toggle('video', isVideo);
-  $('hudShots').textContent = state.pack ? `▤ ${state.packLeft}/10`
-    : shotsLeft == null ? '[ -- ]' : `[${shotsLeft > 999 ? '999+' : shotsLeft}]`;
+  $('hudShots').textContent = state.pack ? String(state.packLeft).padStart(2, '0') + '/10' : '';
+  $('hudShots').setAttribute('aria-label', state.pack ? state.packLeft + ' shots left in pack' : '');
   $('gridOverlay').hidden = !state.grid;
 
   const l = lens(), f = film(), deg = degree();
@@ -1544,7 +1644,7 @@ function updateUI() {
   shutter.classList.toggle('video', isVideo);
   shutter.classList.toggle('bulb', !isVideo && state.mode === 'bulb');
   shutter.classList.toggle('second', !!two && !!firstShot);
-  if (!clip) shutter.setAttribute('aria-label', isVideo ? 'Record video' : 'Take photo');
+  if (!clip && !cancelCountdown) shutter.setAttribute('aria-label', isVideo ? 'Record video' : 'Take photo');
   $('btnLever').classList.toggle('ready', !!pending);
   updateFinderStamp();
 
@@ -1696,10 +1796,10 @@ async function changeCaptionFont(file) {
 function syncSettings() {
   ensureFonts().then(syncCaptionFont);
   markActive($('themeRow'), state.theme);
-  for (const b of $('formatSeg').children) b.classList.toggle('active', b.dataset.v === state.format);
-  for (const b of $('devSeg').children) b.classList.toggle('active', b.dataset.v === state.develop);
+  markActive($('formatSeg'), state.format);
+  markActive($('devSeg'), state.develop);
   for (const [id, key] of [['stampSeg', 'stamp'], ['stampPosSeg', 'stampPos'], ['stampFmtSeg', 'stampFmt']]) {
-    for (const b of $(id).children) b.classList.toggle('active', b.dataset.v === state[key]);
+    markActive($(id), state[key]);
   }
   $('setAutoPrint').checked = state.autoPrint;
   $('setPack').checked = state.pack;
@@ -1804,12 +1904,12 @@ function bindEvents() {
   $('btnCapture').addEventListener('click', async () => {
     if (clip || busy) return;
     if (sourceKind !== 'camera' && !(await startCamera())) return;
+    if (state.capture === 'photo' && !videoSupported()) { toast('Video recording is unavailable in this browser'); return; }
     state.capture = state.capture === 'video' ? 'photo' : 'video';
     firstShot = null;
     save(); playClick(); updateUI();
     if (state.capture === 'video') {
-      if (!videoSupported()) toast('This browser can\'t record video');
-      else toast('Video: press the shutter to record up to 8 seconds with your lens & film', 2600);
+      toast('Press the shutter to record up to 8 seconds', 2000);
     }
   });
   $('btnFlip').addEventListener('click', async () => {
@@ -1833,15 +1933,44 @@ function bindEvents() {
   $('fileInput').addEventListener('change', (e) => { importFile(e.target.files[0]); e.target.value = ''; });
   $('useCamera').addEventListener('click', () => startCamera());
   $('reviewTag').addEventListener('click', pullLever);
+  $('reviewBack').addEventListener('click', hideReview);
+  $('cancelTimer').addEventListener('click', () => cancelCountdown?.());
+  $('albumShoot').addEventListener('click', closeTopOverlay);
+  $('skipDevelop').addEventListener('click', () => finishDevelop());
   $('btnEnableCam').addEventListener('click', () => { unlockAudio(); startCamera(); });
   $('btnAlbumBack').addEventListener('click', closeTopOverlay);
   $('btnSheetClose').addEventListener('click', closeTopOverlay);
   $('sheetScrim').addEventListener('click', closeTopOverlay);
 
-  // Print lever: rotates as you press it, prints when released.
+  // Use pointer capture so a pull can finish outside the small metal arm.
   const lever = $('btnLever');
-  lever.addEventListener('pointerdown', () => { unlockAudio(); if (!leverBusy) lever.classList.add('pulled'); });
-  lever.addEventListener('pointerleave', () => { if (!leverBusy) lever.classList.remove('pulled'); });
+  let pull = null;
+  lever.addEventListener('pointerdown', e => {
+    if (e.button || pull || busy) return;
+    unlockAudio();
+    lever.setPointerCapture(e.pointerId);
+    pull = { id: e.pointerId, y: e.clientY };
+    lever.classList.add('pulling');
+  });
+  lever.addEventListener('pointermove', e => {
+    if (pull?.id !== e.pointerId) return;
+    const travel = clamp((e.clientY - pull.y) / 38, 0, 1);
+    lever.style.setProperty('--pull', (-8 - 37 * travel) + 'deg');
+  });
+  const releaseLever = e => {
+    if (pull?.id !== e.pointerId) return;
+    pull = null;
+    lever.classList.remove('pulling');
+    lever.style.removeProperty('--pull');
+  };
+  lever.addEventListener('lostpointercapture', releaseLever);
+  lever.addEventListener('pointercancel', releaseLever);
+  lever.addEventListener('pointerup', e => {
+    if (pull?.id !== e.pointerId) return;
+    const pulled = e.clientY - pull.y >= 20;
+    releaseLever(e);
+    if (pulled) pullLever();
+  });
   lever.addEventListener('click', pullLever);
 
   // Shutter.
@@ -1860,6 +1989,7 @@ function bindEvents() {
   sh.addEventListener('pointercancel', release);
   sh.addEventListener('lostpointercapture', release);
   sh.addEventListener('click', () => {
+    if (cancelCountdown) { cancelCountdown(); return; }
     if (state.capture === 'video') { toggleVideo(); return; }
     if (state.mode === 'bulb' && sourceKind === 'camera') return;
     shoot();
@@ -1899,7 +2029,7 @@ function bindEvents() {
     e.stopPropagation();
     const v = $('printVideo');
     v.muted = !v.muted;
-    $('btnPrintSound').textContent = v.muted ? '🔇' : '🔊';
+    syncPrintSound();
     if (v.paused) v.play().catch(() => {});
   });
   $('btnShare').addEventListener('click', async () => {
@@ -1914,9 +2044,8 @@ function bindEvents() {
     if (cur.rendering) await cur.rendering;
     if (current !== cur) return;
     await album.remove(cur.rec.id);
-    if (pending && pending.rec.id === current.rec.id) pending = null;
+    if (pending?.rec.id === cur.rec.id) { pending = null; updateUI(); }
     refreshAlbumButton();
-    updateShotsLeft();
     closeTopOverlay();
     toast('Print deleted');
   });
@@ -1940,7 +2069,7 @@ function bindEvents() {
   let pinch = null;
   const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
   lcd.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('button')) return;
+    if (e.target.closest('button') || !$('review').hidden || cancelCountdown) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pts.size === 2) pinch = { d: dist(), z: zoom };
   });
@@ -1961,11 +2090,13 @@ function bindEvents() {
 
   const relayout = () => { fitFinder(); layoutPrint(); if (!$('review').hidden && pending) showReview(pending.photo); };
   window.addEventListener('resize', relayout);
+  new ResizeObserver(layoutPrint).observe($('printStage'));
   window.addEventListener('orientationchange', () => setTimeout(relayout, 300));
 
   // Release the camera in the background; resume on return.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      cancelCountdown?.();
       if (clip) stopVideo();
       if (sourceKind === 'camera') { camera.stop(); sourceKind = 'none'; }
     } else if (sourceKind === 'none' && renderer && $('finderMsg').hidden) {
@@ -1975,12 +2106,21 @@ function bindEvents() {
 
   // Keyboard (desktop): space/enter = shutter, P = print lever, C = reset dials, M = menu.
   window.addEventListener('keydown', (e) => {
-    if (installIntro.open || overlayStack.length || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    if (installIntro.open) return;
+    if (e.key === 'Escape' && e.target.tagName !== 'SELECT') {
+      if (overlayStack.length) closeTopOverlay();
+      else if (cancelCountdown) cancelCountdown();
+      else hideReview();
+      return;
+    }
+    if (overlayStack.length || e.repeat || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
     if (e.target.classList && (e.target.classList.contains('dial') || e.target.classList.contains('thumbwheel'))) return;
+    if (busy && !['Space', 'Enter'].includes(e.code)) return;
     if (e.code === 'Space' || e.code === 'Enter') {
       if (e.target.tagName === 'BUTTON') return;
       e.preventDefault();
-      if (state.capture === 'video') toggleVideo(); else shoot();
+      if (cancelCountdown) cancelCountdown();
+      else if (state.capture === 'video') toggleVideo(); else shoot();
     } else if (e.key === 'p' || e.key === 'P') pullLever();
     else if (e.key === 'c' || e.key === 'C') resetDials();
     else if (e.key === 'm' || e.key === 'M') openMenu();
@@ -1990,19 +2130,30 @@ function bindEvents() {
 // ---------------- Date/time on the screen ----------------
 function updateFinderStamp() {
   const el = $('finderStamp');
-  const on = state.stamp !== 'off' && state.style !== 'datestamp';
-  el.hidden = !on && state.style !== 'datestamp';
-  if (state.style === 'datestamp') {
-    el.classList.add('border');
-    el.textContent = 'Date Stamp style: ' + formatStamp(new Date(), state.stamp === 'datetime' ? 'datetime' : 'date', 'print', state.stampFmt);
+  const record = (!$('review').hidden && pending) ? pending.rec : state;
+  const stamp = stampOf(record);
+  const when = record === state ? new Date() : new Date(record.created);
+  const dateStyle = record.style === 'datestamp';
+  el.hidden = stamp.mode === 'off' && !dateStyle;
+  if (el.hidden) return;
+  const border = dateStyle || stamp.pos === 'border';
+  el.classList.toggle('border', border);
+  const text = (border ? 'Border · ' : '') +
+    formatStamp(when, stamp.mode === 'off' ? 'date' : stamp.mode, border ? 'print' : 'lcd', stamp.fmt);
+  if (el.textContent === text) return;
+  if (border) {
+    el.textContent = text;
     return;
   }
-  if (!on) return;
-  const border = state.stampPos === 'border';
-  el.classList.toggle('border', border);
-  el.textContent = border
-    ? 'On border: ' + formatStamp(new Date(), state.stamp, 'print', state.stampFmt)
-    : formatStamp(new Date(), state.stamp, 'lcd', state.stampFmt);
+  // Use the print's LCD lettering at a fixed resolution. CSS scales it with the finder.
+  const digits = document.createElement('canvas');
+  const height = 40;
+  digits.width = Math.ceil(sevenSegWidth(text, height)) + 24;
+  digits.height = height + 24;
+  digits.textContent = text;
+  digits.setAttribute('aria-label', text);
+  drawSevenSeg(digits.getContext('2d'), text, digits.width - 12, height + 12, height);
+  el.replaceChildren(digits);
 }
 
 // ---------------- Local storage & offline ----------------
@@ -2010,16 +2161,6 @@ async function requestPersistence() {
   try {
     if (navigator.storage && navigator.storage.persist && !(await navigator.storage.persisted())) await navigator.storage.persist();
   } catch {}
-}
-
-async function updateShotsLeft() {
-  try {
-    if (navigator.storage && navigator.storage.estimate) {
-      const e = await navigator.storage.estimate();
-      shotsLeft = Math.max(0, Math.floor(((e.quota || 0) - (e.usage || 0)) / 450e3));
-    }
-  } catch { shotsLeft = null; }
-  updateUI();
 }
 
 const mb = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.max(0.1, b / 1e6).toFixed(1) + ' MB');
@@ -2064,7 +2205,6 @@ async function boot() {
   updateUI();
   ensureFonts();
   refreshAlbumButton();
-  updateShotsLeft();
   try {
     renderer = new Renderer(viewCanvas);
   } catch (e) {
@@ -2075,7 +2215,7 @@ async function boot() {
     return;
   }
   requestAnimationFrame(loop);
-  setInterval(updateFinderStamp, 15000);
+  setInterval(updateFinderStamp, 1000);
   if (installed) {
     if (!state.installIntroSeen) { state.installIntroSeen = true; save(); }
     requestPersistence();

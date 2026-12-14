@@ -64,6 +64,13 @@ export function playMotor(duration = 1.4) {
   osc.connect(lp).connect(g).connect(a.destination);
   osc.start(t); lfo.start(t);
   osc.stop(t + duration); lfo.stop(t + duration);
+  return () => {
+    const now = a.currentTime;
+    if (now < t + duration) {
+      g.gain.cancelScheduledValues(now);
+      g.gain.setTargetAtTime(0, now, 0.012);
+    }
+  };
 }
 
 export function playBeep(high = false) {
