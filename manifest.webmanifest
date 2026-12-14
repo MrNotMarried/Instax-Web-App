@@ -7,12 +7,12 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#e8e5de",
-  "theme_color": "#e8e5de",
+  "background_color": "#191917",
+  "theme_color": "#191917",
   "categories": ["photo", "entertainment"],
   "icons": [
-    { "src": "icons/instant-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icons/instant-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icons/instant-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "icons/instant-192.png?v=19", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/instant-512.png?v=19", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/instant-maskable-512.png?v=19", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
