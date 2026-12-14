@@ -269,7 +269,7 @@
         <button class="btn primary wide" id="btnInstall" hidden>Install app</button>
         <p class="install-help" id="installHelp"></p>
       </div>
-      <p class="fine">Pocket Instant works fully offline once installed. Your photos and videos are saved only on this device.<br>Captions use Pocket Ink 54, with Caveat (SIL Open Font License) as a fallback.</p>
+      <p class="fine">Pocket Instant works fully offline once installed. Your photos and videos are saved only on this device.<br>Captions use Pocket Print 54, with Caveat (SIL Open Font License) as a fallback.</p>
     </div>
   </section>
 
@@ -316,7 +316,7 @@
       if (worker && window.isSecureContext) {
         try {
           const previous = worker.controller;
-          if (previous && (await caches.keys()).some(key => /^pocket-instant-v(?:[1-9]|1[0-3])$/.test(key))) {
+          if (previous && (await caches.keys()).some(key => /^pocket-instant-v(?:[1-9]|1[0-4])$/.test(key))) {
             worker.addEventListener('controllerchange', () => location.reload(), { once: true });
             if (worker.controller !== previous) return location.reload();
             const registration = await worker.register('sw.js');

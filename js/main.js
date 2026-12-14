@@ -1676,7 +1676,7 @@ function buildSettings() {
 
 function syncCaptionFont() {
   const name = captionFontName();
-  $('fontInfo').textContent = name ? name + ' · Saved on this device' : 'Pocket Ink 54 · Default';
+  $('fontInfo').textContent = name ? name + ' · Saved on this device' : 'Pocket Print 54 · Default';
   $('resetFont').hidden = !name;
 }
 

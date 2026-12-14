@@ -1,7 +1,7 @@
 // Composes the final instant print: frame, photo, date imprint and handwritten caption.
 import { FORMATS, PX_PER_MM, DEFAULT_STAMP_FORMAT } from './presets.js';
 
-const CAPTION_FONT = '"Pocket Ink 54", "Caveat", "Bradley Hand", "Segoe Print", "Marker Felt", "Comic Sans MS", cursive';
+const CAPTION_FONT = '"Pocket Print 54", "Caveat", "Bradley Hand", "Segoe Print", "Marker Felt", "Comic Sans MS", cursive';
 
 function rng(seed) {
   let a = seed >>> 0;
@@ -467,13 +467,34 @@ export function ensureFonts() {
   if (!fontReady) {
     fontReady = (document.fonts && document.fonts.load)
       ? Promise.allSettled([
-          document.fonts.load('400 40px "Pocket Ink 54"'),
+          document.fonts.load('400 40px "Pocket Print 54"'),
           restoreCaptionFont(),
           document.fonts.load('600 40px "Caveat"'),
         ])
       : Promise.resolve();
   }
   return fontReady;
+}
+
+// A felt tip leaves uneven ink coverage. Reuse a small, deterministic tile
+// so the paper shows through without the grain flickering on video prints.
+let markerTile;
+function markerInk(ctx, color) {
+  if (!markerTile || markerTile.color !== color) {
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = 128;
+    const pen = tile.getContext('2d');
+    pen.fillStyle = color;
+    pen.fillRect(0, 0, tile.width, tile.height);
+    const pixels = pen.getImageData(0, 0, tile.width, tile.height);
+    const random = rng(5419);
+    for (let i = 3; i < pixels.data.length; i += 4) {
+      pixels.data[i] = 254 - random() ** 2 * 32 - random() ** 26 * 56;
+    }
+    pen.putImageData(pixels, 0, 0);
+    markerTile = { color, tile };
+  }
+  return ctx.createPattern(markerTile.tile, 'repeat');
 }
 
 // ---------------- Paper details ----------------
@@ -729,7 +750,7 @@ export async function composePrint(o) {
     const size = inBar ? Math.min(barH * 0.66, px * 5.5) : px * 8;
     ctx.save();
     ctx.font = `400 ${size}px ${family}`;
-    ctx.fillStyle = inBar ? '#f5f0d8' : frame.ink;
+    ctx.fillStyle = inBar ? '#f5f0d8' : personalFont ? frame.ink : markerInk(ctx, frame.ink);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     // Fit the visible ink, including flourishes that extend outside the advance width.
