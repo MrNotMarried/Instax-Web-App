@@ -207,7 +207,7 @@ export function bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, is
     remember();
     showOrder();
   };
-  title.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) author.focus(); };
+  title.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) title.blur(); };
   author.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) author.blur(); };
 
   async function save(sheet) {

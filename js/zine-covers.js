@@ -1,118 +1,78 @@
-import { geometry, canvasToBlob } from './print.js';
+import { canvasToBlob } from './print.js';
 import { galleryDraft } from './album.js';
+import { drawCover } from './cover-art.js';
 
 const $ = id => document.getElementById(id);
-const ink = '#163534', red = '#bf402c', paper = '#f6f2e8';
-
-// All cover artwork stays inside the printable area of the 891 × 1260 panel.
-function draw(canvas, text, image, framed, back) {
-  const c = canvas.getContext('2d');
-  function box(x, y, w, h, color) {
-    c.fillStyle = color;
-    c.fillRect(x, y, w, h);
-  }
-  function line(value, x, y, font, color = ink, width = 666) {
-    c.fillStyle = color;
-    c.font = font;
-    c.fillText(value, x, y, width);
-  }
-  // Size to the available height. Split long unbroken words as well as prose.
-  function paragraph(value, top, bottom, size, weight = 500, color = ink, alignBottom = false) {
-    if (!value) return;
-    let lines, step;
-    for (; size >= 16; size -= 2) {
-      c.font = weight + ' ' + size + 'px sans-serif';
-      step = size * 1.16;
-      lines = [];
-      let current = '';
-      for (const word of value.split(/\s+/)) {
-        const joined = current ? current + ' ' + word : word;
-        if (c.measureText(joined).width <= 666) { current = joined; continue; }
-        if (current) lines.push(current);
-        current = '';
-        for (const char of word) {
-          if (c.measureText(current + char).width > 666) {
-            lines.push(current);
-            current = '';
-          }
-          current += char;
-        }
-      }
-      if (current) lines.push(current);
-      if (step * lines.length <= bottom-top) break;
-    }
-    const start = alignBottom ? bottom - step * lines.length : top;
-    lines.forEach((str, i) => line(str, 111, start + size + step*i, c.font, color));
-  }
-
-  box(0, 0, 891, 1260, '#fff');
-  box(72, 72, 747, 1116, ink);
-  box(75, 75, 741, 1110, paper);
-  c.save();
-  c.transform(1, 0, -.32, 1, 125, 116);
-  [red, '#eb7738', '#f5ae3c'].forEach((color, i) => box(i*21, 0, 18, 40, color));
-  c.restore();
-  line('POCKET INSTANT', 206, 151, 'bold 34px sans-serif');
-  line(back ? '08 / 08' : '01 / 08', 636, 150, 'bold 32px monospace', red);
-
-  const hasCopy = !!(text.bio || text.story);
-  const photoH = back && hasCopy ? (text.bio && text.story ? 260 : 385) : 588;
-  const w = image?.naturalWidth || image?.width;
-  const h = image?.naturalHeight || image?.height;
-  if (w && h) {
-    let x = 0, y = 0, sw = w, sh = h;
-    if (framed) {
-      // Pull the picture out of its paper border for the cover only.
-      const format = w/h > 1 ? 'wide' : w/h > .73 ? 'square' : 'mini';
-      const g = geometry(format, h/86);
-      x = g.ix; y = g.iy; sw = g.iw; sh = g.ih;
-    }
-    const scale = Math.max(667/sw, photoH/sh);
-    const cw = 667/scale, ch = photoH/scale;
-    c.drawImage(image, x+(sw-cw)/2, y+(sh-ch)/2, cw, ch, 112, 192, 667, photoH);
-  } else box(112, 192, 667, photoH, '#ded9cd');
-
-  if (!back) {
-    paragraph(text.title.toUpperCase(), 793, 1038, 104, 900, ink, true);
-    box(112, 1062, 667, 4, red);
-    line(text.author || 'SIX FRAMES', 112, 1137, 'bold 46px sans-serif');
-    return;
-  }
-  let y = 192 + photoH + 25;
-  if (text.event || text.location) {
-    line(text.event || text.location, 112, y+38, 'bold 43px sans-serif', red);
-    y += 55;
-    if (text.location && text.event) {
-      line(text.location, 112, y+31, '500 35px sans-serif');
-      y += 46;
-    }
-  }
-  const end = 1139;
-  if (text.bio) {
-    line(text.author || 'ABOUT THE CREATOR', 112, y+38, 'bold 33px sans-serif');
-    y += 51;
-    const limit = text.story ? y + (end-y)*.34 : end;
-    paragraph(text.bio, y, limit, 36);
-    y = limit + 14;
-  }
-  if (text.story) {
-    box(112, y, 667, 3, red);
-    paragraph(text.story, y+16, end, 40);
-  }
-  if (!hasCopy) {
-    box(112, 1025, 667, 3, red);
-    line(text.author || 'SIX INSTANT PRINTS', 112, 1110, 'bold 43px sans-serif');
-  }
-}
+const palette = {
+  Ivory: '#fcfaf4', Honey: '#ffdb75', Rose: '#e9b5aa',
+  Sage: '#b0c7ab', Merlot: '#672f3e', Midnight: '#101f26',
+};
+const defaults = { print: palette.Ivory, cinema: palette.Midnight, paper: palette.Honey };
 
 export function bindCovers({ decodePhoto, blobToImage, toast, remember }) {
-  const fields = { title: $('zineTitle'), author: $('zineAuthor'), bio: $('zineBio'),
+  const fields = { title: $('zineTitle'), author: $('zineAuthor'),
     story: $('zineStory'), location: $('zineLocation'), event: $('zineEvent') };
   const source = $('coverSource'), file = $('coverFile');
   const front = $('zineFront'), rear = $('zineRear');
   const sides = ['front', 'back'];
   let side = 'front', selection = {}, uploads = {}, photos = [], version = 0;
   let ready = Promise.resolve();
+  const styles = [...$('coverStyle').children], textures = [...$('coverTexture').children];
+  const custom = $('coverColour'), match = $('matchCovers');
+  const swatches = Object.entries(palette).map(([name, colour]) => {
+    const button = document.createElement('button');
+    button.style.setProperty('--swatch', colour);
+    button.setAttribute('aria-label', name);
+    button.title = name;
+    button.dataset.colour = colour;
+    button.onclick = () => changePaper({ colour });
+    $('coverColours').insertBefore(button, custom.parentElement);
+    return button;
+  });
+  let style, backgrounds, legacyBio;
+
+  function restoreDesign(draft) {
+    style = styles.some(b => b.dataset.style === draft.style) ? draft.style : 'print';
+    match.checked = draft.match !== false;
+    backgrounds = {};
+    for (const name of sides) {
+      const { colour, texture } = draft.backgrounds?.[name] || {};
+      backgrounds[name] = {
+        colour: /^#[0-9a-f]{6}$/i.test(colour) ? colour : null,
+        texture: textures.some(b => b.dataset.texture === texture) ? texture : 'smooth',
+      };
+    }
+    // Retain existing local text during migration, but never put a bio on a cover.
+    legacyBio = draft.bio;
+  }
+  function paperFor(name) {
+    const { colour, texture } = backgrounds[name];
+    return { colour: colour || defaults[style], texture };
+  }
+  function syncControls() {
+    const { colour, texture } = paperFor(side);
+    for (const btn of styles) btn.setAttribute('aria-pressed', btn.dataset.style === style);
+    for (const btn of textures) btn.setAttribute('aria-pressed', btn.dataset.texture === texture);
+    for (const btn of swatches) btn.setAttribute('aria-pressed', btn.dataset.colour === colour);
+    custom.value = colour;
+    custom.parentElement.style.setProperty('--swatch', colour);
+    custom.parentElement.classList.toggle('chosen', !Object.values(palette).includes(colour));
+  }
+  function changePaper(patch) {
+    const next = { ...backgrounds[side], ...patch };
+    for (const name of sides) if (match.checked || name === side) backgrounds[name] = next;
+    syncControls();
+    paint();
+    remember();
+  }
+  for (const button of styles) button.onclick = () => {
+    style = button.dataset.style;
+    changePaper({});
+  };
+  for (const button of textures) button.onclick = () => changePaper({ texture: button.dataset.texture });
+  custom.oninput = () => changePaper({ colour: custom.value });
+  match.onchange = () => changePaper({});
+
   function values() {
     return Object.fromEntries(Object.entries(fields).map(([key, el]) => [key, el.value.trim()]));
   }
@@ -124,11 +84,12 @@ export function bindCovers({ decodePhoto, blobToImage, toast, remember }) {
       const pick = selection[name];
       const image = pick === 'gallery' ? uploads[name]?.image
         : (photos.find(p => p.id === pick) || photos[back ? photos.length - 1 : 0])?.image;
-      draw(back ? rear : front, text, image, pick !== 'gallery', back);
+      drawCover(back ? rear : front, style, paperFor(name), text, image, pick !== 'gallery', back);
     }
   }
   function show(name) {
     side = name;
+    syncControls();
     const isBack = side === 'back';
     $('frontTab').setAttribute('aria-pressed', !isBack);
     $('backTab').setAttribute('aria-pressed', isBack);
@@ -188,6 +149,7 @@ export function bindCovers({ decodePhoto, blobToImage, toast, remember }) {
     async load(draft = {}) {
       const token = ++version;
       for (const [key, el] of Object.entries(fields)) el.value = draft[key] || '';
+      restoreDesign(draft);
       selection = { ...draft.covers };
       uploads = {};
       if (draft.hasCoverPhotos) {
@@ -201,13 +163,19 @@ export function bindCovers({ decodePhoto, blobToImage, toast, remember }) {
         } catch { if (token === version) toast('A cover photo could not be restored.'); }
       }
     },
-    draft: () => ({ ...values(), covers: selection, hasCoverPhotos: !!Object.keys(uploads).length }),
-    hasContent: () => Object.values(values()).some(Boolean) || Object.keys(uploads).length > 0,
+    draft: () => ({
+      ...values(), bio: legacyBio, covers: selection, hasCoverPhotos: !!Object.keys(uploads).length,
+      style, backgrounds, match: match.checked,
+    }),
+    hasContent: () => Object.values(values()).some(Boolean) || Object.keys(uploads).length > 0
+      || !!legacyBio || style !== 'print' || !match.checked
+      || sides.some(name => backgrounds[name].colour || backgrounds[name].texture !== 'smooth'),
     clear() {
       version++;
       uploads = {};
       keepImages();
       selection = {};
+      restoreDesign({});
       for (const el of Object.values(fields)) el.value = '';
     },
     close() { version++; photos = []; uploads = {}; },
@@ -222,8 +190,14 @@ export function bindCovers({ decodePhoto, blobToImage, toast, remember }) {
         for (const cv of [front, rear]) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
       }
       show(reset ? 'front' : side);
-      ready = Promise.all(photos.map(p => p.image.decode())).then(() => {
-        if (token === version) paint();
+      $('coverPreview').disabled = true;
+      ready = Promise.all([
+        ...photos.map(p => p.image.decode()),
+        document.fonts.load('400 48px "Pocket Print 54"').catch(() => {}),
+      ]).then(() => {
+        if (token !== version) return;
+        paint();
+        $('coverPreview').disabled = false;
       });
       ready.catch(() => { if (token === version) toast('A print could not load. Check your selection.'); });
     },

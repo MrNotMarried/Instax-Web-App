@@ -1,5 +1,5 @@
 // Service worker: cache-first app shell so the camera works offline.
-const VERSION = 'pocket-instant-v24';
+const VERSION = 'pocket-instant-v25';
 // Older Android installs can request icon paths from the original manifest.
 // Share the new cached PNGs so those requests never retrieve old HTTP cache entries.
 const LEGACY_ICONS = new Map([
@@ -22,6 +22,7 @@ const SHELL = [
   './js/album.js',
   './js/zine.js',
   './js/zine-covers.js',
+  './js/cover-art.js',
   './js/zine-social.js',
   './js/zine-pdf.js',
   './js/sound.js',
