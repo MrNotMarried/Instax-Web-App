@@ -16,7 +16,7 @@ function open() {
       }
     };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onerror = () => { dbp = null; reject(req.error); };
   });
   return dbp;
 }
@@ -26,7 +26,7 @@ function tx(mode, fn) {
     const t = db.transaction(STORE, mode);
     const s = t.objectStore(STORE);
     let out;
-    Promise.resolve(fn(s)).then((v) => { out = v; });
+    Promise.resolve(fn(s)).then((v) => { out = v; }, reject);
     t.oncomplete = () => resolve(out);
     t.onerror = () => reject(t.error);
     t.onabort = () => reject(t.error);

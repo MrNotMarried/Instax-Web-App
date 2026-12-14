@@ -908,7 +908,7 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 
 }
 .sel select option { color: #111; }
 .sel::after { content: '▾'; opacity: .6; font-size: 12px; }
-.print-actions .btn[disabled] { opacity: .5; }
+.print-actions .btn[disabled], .print-tools > [inert], #captionTab:disabled { opacity: .5; }
 
 /* Print view: film style chips. */
 .strip { display: flex; gap: 12px; overflow-x: auto; padding: 6px; scrollbar-width: none; }
@@ -1033,4 +1033,65 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .print { transform: translateY(15px); }
+}
+
+/* Album booklets */
+#makeZine { background: var(--panel); color: var(--ink); font-size: 14px; padding: 0 13px; box-shadow: 0 2px 4px #0006; }
+#makeZine svg, #zineCount, #zineSort { color: var(--amber); }
+.zine { z-index: 26; }
+.zine button:disabled { opacity: .45; cursor: default; }
+.zine-body, #zinePhotos, .zine-actions { width: min(100%, 580px); margin-inline: auto; }
+.zine-body { flex: 1; overflow-y: auto; padding: 18px clamp(14px, 5vw, 24px); }
+#zinePhotos, #zineSequence {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center; gap: 18px 14px;
+}
+.zine :is(#zinePhotos, #zineSequence) button {
+  display: grid; place-content: center; position: relative;
+  width: 100%; aspect-ratio: 54 / 86;
+}
+.zine button img {
+  width: 100%; height: 100%; position: absolute; top: 0; left: 0;
+  object-fit: contain; filter: drop-shadow(0 4px 5px #0007);
+}
+.zine button span {
+  position: absolute; top: -6px; left: -5px;
+  display: grid; place-items: center; width: 26px; height: 26px;
+  background: #252421; border: 2px solid var(--paper); color: white; border-radius: 50%;
+  box-shadow: 0 1px 3px #0007; font: 700 13px var(--mono);
+}
+.zine button span:empty { background: #0006; }
+.zine button[aria-pressed=true] span { color: #261b0b; background: var(--amber); border-color: #261b0b; }
+.zine button[aria-pressed=true] { outline: 2px solid var(--amber); outline-offset: 3px; }
+.zine-actions { flex: none; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; gap: 10px; border-top: 1px solid #ffffff2b; }
+.zine-actions .btn { font-size: 14px; padding: 0 12px; }
+#zineEdit .zine-actions .btn { flex: 1; padding: 0 4px; }
+#zineCount { font: 700 15px var(--mono); }
+.zine-cover { display: flex; align-items: center; gap: 18px; }
+#zineFront { width: 32%; max-width: 122px; transform: rotate(-2deg); box-shadow: 0 6px 12px #0006; }
+.zine-cover > div { flex: 1; min-width: 0; }
+.zine-cover label { display: block; font: 600 13px var(--font); color: var(--ink-soft); }
+.zine-cover label + label { margin-top: 10px; }
+.zine-cover input {
+  display: block; width: 100%; height: 44px; margin-top: 4px; border: 0; border-radius: 9px;
+  padding: 0 10px; background: var(--paper); color: #20201e; font: 16px var(--font);
+  user-select: text; -webkit-user-select: text;
+}
+.zine-order { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
+.zine-order h3 { margin: 0; font-size: 17px; }
+#zineSort { min-height: 44px; font: 700 14px var(--font); }
+#zineHint { margin: -2px 0 17px; color: var(--ink-soft); font-size: 13px; }
+#zineInstructions { margin-top: 16px; border-top: 1px solid #fff2; color: var(--ink-soft); font: 14px/1.5 var(--font); }
+#zineInstructions summary { cursor: pointer; padding: 14px 0; color: var(--ink); font-weight: 600; }
+#zineInstructions ol { padding-left: 18px; }
+#zineInstructions li { margin: 7px 0; }
+.fold-map { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--paper); color: #252421; max-width: 210px; margin: auto; }
+.fold-map span { display: grid; place-items: center; font: 700 16px var(--mono); aspect-ratio: 74.25/105; border: 1px solid #24242433; }
+.fold-map span:nth-child(-n+4) { transform: rotate(180deg); }
+.fold-map::after { content: ''; position: absolute; left: 25%; right: 25%; top: 50%; border-top: 2px dashed #d22315; }
+@media (orientation: landscape) and (max-height: 550px) {
+  #zinePhotos, #zineSequence { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .zine-actions { padding: 6px 14px; }
+  #zineFront { width: 90px; }
+  #zineGuide { margin-top: 9px; }
 }

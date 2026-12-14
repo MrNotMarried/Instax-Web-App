@@ -41,13 +41,18 @@ export class ClipRecorder {
     this.mime = pickMime(hasAudio);
     const opts = { videoBitsPerSecond: 5_000_000 };
     if (this.mime) opts.mimeType = this.mime;
-    this.recorder = new MediaRecorder(stream, opts);
+    try {
+      this.recorder = new MediaRecorder(stream, opts);
+      this.recorder.start(250);
+    } catch (error) {
+      stream.getVideoTracks().forEach(track => track.stop());
+      throw error;
+    }
     this.mime = this.recorder.mimeType || this.mime || 'video/webm';
     this.recorder.ondataavailable = (e) => { if (e.data && e.data.size) this.chunks.push(e.data); };
     this.done = new Promise((res) => { this.recorder.onstop = () => res(); });
     this.stream = stream;
     this.startedAt = performance.now();
-    this.recorder.start(250);
   }
 
   draw(src) {

@@ -9,6 +9,7 @@ import {
 } from './print.js';
 import { ClipRecorder, renderVideoPrint, videoSupported, extFor } from './video.js';
 import { album } from './album.js';
+import { bindZine } from './zine.js';
 import { sound, unlockAudio, playShutter, playMotor, playBeep, playClick } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
@@ -499,14 +500,22 @@ function newRecord(type, created, photoBlob) {
 async function storeShot(rec, photo) {
   const printCanvas = await composePrint({ ...rec, photo, date: rec.created });
   rec.print = await printToBlob(printCanvas);
-  try { rec.id = await album.add(rec); } catch (e) { console.warn('Album save failed', e); toast('Couldn\'t save to the album (storage full?)'); }
-  if (state.pack) { state.packLeft = Math.max(0, state.packLeft - 1); save(); }
+  try {
+    rec.id = await album.add(rec);
+  } catch (e) {
+    console.warn('Album save failed', e);
+    toast('Album unavailable. Save a copy before leaving this print.', 4500);
+  }
+  // Always give an unsaved shot a chance to be exported. A six-second
+  // review could disappear before someone notices the storage failure.
+  const stored = rec.id != null;
+  if (stored && state.pack) { state.packLeft = Math.max(0, state.packLeft - 1); save(); }
   sessionSeed = Math.random();
   refreshAlbumButton();
   requestPersistence();
-  if (state.autoPrint) {
+  if (state.autoPrint || !stored) {
     pending = null;
-    await openPrint(rec, { photo, printCanvas, animate: true });
+    await openPrint(rec, { photo, printCanvas, animate: stored });
   } else {
     pending = { rec, photo, printCanvas };
     showReview(photo);
@@ -597,14 +606,15 @@ async function toggleVideo() {
   if (sourceKind !== 'camera' || !hasSource()) { toast('Video needs the camera. Tap ⟲ on the screen to switch back'); return; }
   if (!checkPack()) return;
   setBusy(true);
+  let audio = null, torch = false;
   try {
     if (state.timer && !(await countdown(state.timer))) {
       setBusy(false);
       return;
     }
     if (lens().two || state.mode === 'bulb') toast(`${lens().two ? lens().name : mode().name} is for photos, so recording without it`);
-    const audio = await getMic();
-    let torch = false;
+    audio = await getMic();
+    if (document.hidden || !camera.active) throw new Error('Camera interrupted');
     if (resolvedFlash() === 'on' && camera.facing !== 'user' && camera.hasTorch) torch = await camera.setTorch(true);
     const rec = new ClipRecorder(imgAspect());
     rec.start(audio);
@@ -618,6 +628,8 @@ async function toggleVideo() {
     $('lcd').classList.add('recording');
   } catch (e) {
     console.error(e);
+    audio?.getTracks().forEach(track => track.stop());
+    if (torch) await camera.setTorch(false);
     toast('Couldn\'t start recording');
     clip = null;
     setBusy(false);
@@ -851,7 +863,7 @@ async function renderEdit() {
   const token = (cur.token = (cur.token || 0) + 1);
   const rec = cur.rec;
   // Video prints: refresh the frame over the playing clip right away.
-  if (rec.type === 'video') { cur.exported = null; prepareOverlay(cur); }
+  if (rec.type === 'video') { cur.exported = null; cur.overlayReady = prepareOverlay(cur); }
   const pc = await composePrint({ ...rec, photo: cur.photo, date: rec.created });
   if (token !== cur.token) return;
   const blob = await printToBlob(pc);
@@ -865,8 +877,15 @@ async function renderEdit() {
   if (rec.id != null) {
     try {
       await album.put(rec);
+      if (token !== cur.token) return;
+      cur.unsavedEdits = false;
       if (!current && !$('albumView').hidden) renderAlbum();
-    } catch { toast('Could not save those edits to your album'); }
+    } catch {
+      if (token !== cur.token) return;
+      cur.unsavedEdits = true;
+      toast('Could not save those edits to your album. Save a copy.', 4000);
+    }
+    if (current === cur && !cur.exporting) $('developHint').textContent = albumStatus(cur);
   }
 }
 
@@ -880,7 +899,7 @@ function syncPrintTools(rec) {
   $('stampFmtSel').value = st.fmt;
 }
 
-const albumStatus = rec => rec.id == null ? 'Unsaved · Save a copy' : 'In album';
+const albumStatus = cur => cur.rec.id == null || cur.unsavedEdits ? 'Unsaved · Save a copy' : 'In album';
 
 async function openPrint(rec, opts = {}) {
   current = { rec, photo: opts.photo || await blobToImage(rec.photo), fromAlbum: !!opts.fromAlbum };
@@ -890,7 +909,7 @@ async function openPrint(rec, opts = {}) {
   syncPrintTools(rec);
   $('btnDelete').hidden = !opts.fromAlbum;
   setupPrintVideo(current);
-  $('developHint').textContent = albumStatus(rec);
+  $('developHint').textContent = albumStatus(current);
   $('printView').classList.toggle('from-album', !!opts.fromAlbum);
   const el = $('printEl');
   el.classList.remove('ejecting', 'settled');
@@ -917,7 +936,7 @@ function setupPrintVideo(cur) {
   v.muted = true;
   syncPrintSound();
   v.src = cur.clipUrl;
-  prepareOverlay(cur);
+  cur.overlayReady = prepareOverlay(cur);
 }
 
 function syncPrintSound() {
@@ -948,6 +967,7 @@ function playPrintVideo() {
 }
 
 function onPrintClosed() {
+  if (current?.exporting) setActionsDisabled(false);
   finishDevelop(true);
   $('captionRow').hidden = true;
   fitCaptionKeyboard();
@@ -1012,7 +1032,7 @@ function finishDevelop(silent) {
   el.classList.remove('ejecting');
   el.classList.add('settled');
   if (!silent) {
-    $('developHint').textContent = albumStatus(current.rec);
+    $('developHint').textContent = albumStatus(current);
     playPrintVideo();
   }
 }
@@ -1042,7 +1062,10 @@ function shareable() {
 }
 
 function setActionsDisabled(on) {
-  for (const id of ['btnShare', 'btnDownload', 'btnDelete']) $(id).disabled = on;
+  // A framed video takes real time to encode. Keep the frame and text
+  // stable until this export finishes, and allow Back to leave the print.
+  for (const id of ['btnShare', 'btnDownload', 'btnDelete', 'captionTab']) $(id).disabled = on;
+  for (const el of document.querySelectorAll('.print-tools > :not(.print-actions), #captionRow')) el.inert = on;
 }
 
 // Renders the video print (in real time, ~8 s). Returns true when it was already ready.
@@ -1055,7 +1078,8 @@ async function ensureVideoExport() {
   const hint = $('developHint');
   try {
     finishDevelop();
-    if (!cur.overlay) await prepareOverlay(cur);
+    await cur.overlayReady;
+    if (current !== cur) return false;
     const style = cur.rec.style || 'normal';
     const res = await renderVideoPrint({
       clipUrl: cur.clipUrl, overlay: cur.overlay,
@@ -1063,27 +1087,36 @@ async function ensureVideoExport() {
       filter: style === 'collodion' ? COLLODION_CSS : '',
       onProgress: (p) => { if (current === cur) hint.textContent = `Making your video print… ${Math.round(p * 100)}%`; },
     });
-    cur.exported = res;
-    if (current === cur) hint.textContent = albumStatus(cur.rec);
+    if (current === cur) cur.exported = res;
   } catch (e) {
     console.error(e);
-    toast('Couldn\'t make the video print');
-    if (current === cur) hint.textContent = albumStatus(cur.rec);
+    if (current === cur) toast('Couldn\'t make the video print');
   } finally {
     cur.exporting = false;
-    setActionsDisabled(false);
+    if (current === cur) {
+      hint.textContent = albumStatus(cur);
+      setActionsDisabled(false);
+    }
   }
   return false;
+}
+
+async function waitForEdits(cur) {
+  let pendingRender;
+  do {
+    pendingRender = cur.rendering;
+    await pendingRender;
+  } while (current === cur && pendingRender !== cur.rendering);
 }
 
 async function sharePrint() {
   const cur = current;
   if (!cur) return;
-  if (cur.rendering) await cur.rendering;
+  if (cur.rendering) await waitForEdits(cur);
   if (current !== cur) return true;
   if (current.rec.type === 'video' && !current.exported) {
     await ensureVideoExport();
-    if (current && current.exported) toast('Video print ready. Tap Share again', 3000);
+    if (current === cur && cur.exported) toast('Video print ready. Tap Share again', 3000);
     return true;
   }
   const { blob, name, type } = shareable();
@@ -1107,11 +1140,11 @@ function downloadBlob(blob, name) {
 async function savePrint() {
   const cur = current;
   if (!cur) return;
-  if (cur.rendering) await cur.rendering;
+  if (cur.rendering) await waitForEdits(cur);
   if (current !== cur) return;
   if (current.rec.type === 'video' && !current.exported) {
     const wasReady = await ensureVideoExport();
-    if (!current || !current.exported) return;
+    if (current !== cur || !cur.exported) return;
     // Sharing needs a fresh tap; a plain download doesn't.
     if (isIOS && !wasReady) { toast('Video print ready. Tap Save again', 3000); return; }
   }
@@ -1123,6 +1156,7 @@ async function savePrint() {
 }
 
 // ---------------- Album ----------------
+const setZinePhotos = bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, isIOS });
 let albumUrls = [];
 async function refreshAlbumButton() {
   try {
@@ -1139,6 +1173,7 @@ async function renderAlbum() {
   grid.innerHTML = '';
   let list = [];
   try { list = await album.all(); } catch (e) { toast('Couldn\'t open the album'); }
+  setZinePhotos(list);
   $('albumEmpty').hidden = list.length > 0;
   grid.hidden = !list.length;
   document.querySelector('.album-note').hidden = !list.length;
@@ -1165,7 +1200,12 @@ async function renderAlbum() {
 
 function openAlbum() {
   hideReview();
-  pushOverlay($('albumView'), () => { albumUrls.forEach((u) => URL.revokeObjectURL(u)); albumUrls = []; });
+  pushOverlay($('albumView'), () => {
+    albumUrls.forEach((u) => URL.revokeObjectURL(u));
+    albumUrls = [];
+    $('albumGrid').replaceChildren();
+    setZinePhotos([]);
+  });
   renderAlbum();
 }
 
@@ -2047,7 +2087,7 @@ function bindEvents() {
   });
   $('captionDone').addEventListener('click', () => editCaption(false));
   $('printEl').addEventListener('click', e => {
-    if (!current) return;
+    if (!current || current.exporting) return;
     if (developState) { finishDevelop(); return; }
     const g = geometry(current.rec.format, 1);
     const paper = $('printEl').getBoundingClientRect();
@@ -2104,12 +2144,17 @@ function bindEvents() {
     if (!current || current.rec.id == null) return;
     if (!confirm('Delete this print?')) return;
     const cur = current;
-    if (cur.rendering) await cur.rendering;
+    if (cur.rendering) await waitForEdits(cur);
     if (current !== cur) return;
-    await album.remove(cur.rec.id);
+    try {
+      await album.remove(cur.rec.id);
+    } catch {
+      toast('Could not delete this print. Please try again.');
+      return;
+    }
     if (pending?.rec.id === cur.rec.id) { pending = null; updateUI(); }
     refreshAlbumButton();
-    closeTopOverlay();
+    if (current === cur) closeTopOverlay();
     toast('Print deleted');
   });
 

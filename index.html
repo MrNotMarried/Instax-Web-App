@@ -232,7 +232,10 @@
     <header class="sheet-head">
       <button class="icon-btn" id="btnAlbumBack" aria-label="Back"><svg><use href="#i-back"/></svg></button>
       <h2>Album <small id="albumTotal"></small></h2>
-      <i class="stripes" aria-hidden="true"></i>
+      <button class="btn" id="makeZine" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/></svg>
+        Make zine
+      </button>
     </header>
     <p class="album-note">Stored on this device · Tap a print to edit or save a copy</p>
     <div class="album-grid" id="albumGrid"></div>
@@ -242,6 +245,59 @@
       <p>Shots appear here automatically.<br>Save a copy to keep it outside the app.</p>
       <button class="btn primary" id="albumShoot"><svg><use href="#i-camera"/></svg>Back to camera</button>
     </div>
+  </section>
+
+  <!-- The two zine steps use the same Back behaviour as a print opened from Album. -->
+  <section id="zinePick" class="overlay album-view zine" role="dialog" aria-label="Choose zine photos" hidden>
+    <header class="sheet-head">
+      <button class="icon-btn" id="zineClose" aria-label="Back to album"><svg><use href="#i-back"/></svg></button>
+      <h2>Choose six prints</h2>
+      <i class="stripes" aria-hidden="true"></i>
+    </header>
+    <p class="album-note" id="zineGuide"></p>
+    <div id="zinePhotos" class="album-grid"></div>
+    <footer class="zine-actions">
+      <button class="btn ghost" id="zineClear">Clear draft</button>
+      <span id="zineCount" role="status"></span>
+      <button class="btn primary" id="zineArrange" disabled>Arrange</button>
+    </footer>
+  </section>
+
+  <section id="zineEdit" class="overlay album-view zine" role="dialog" aria-label="Arrange zine" hidden>
+    <header class="sheet-head">
+      <button class="icon-btn" id="zineBack" aria-label="Change prints"><svg><use href="#i-back"/></svg></button>
+      <h2>Photo zine</h2>
+      <i class="stripes" aria-hidden="true"></i>
+    </header>
+    <div class="zine-body">
+      <div class="zine-cover">
+        <canvas id="zineFront" width="891" height="1260" aria-label="Front cover preview"></canvas>
+        <div>
+          <label>Cover title<input id="zineTitle" maxlength="48" placeholder="Six moments" enterkeyhint="next"></label>
+          <label>Byline<input id="zineAuthor" maxlength="36" placeholder="Your name (optional)" enterkeyhint="done"></label>
+        </div>
+      </div>
+      <div class="zine-order">
+        <h3>Print order</h3>
+        <button id="zineSort">Oldest first</button>
+      </div>
+      <p id="zineHint" role="status"></p>
+      <div id="zineSequence"></div>
+      <details id="zineInstructions">
+        <summary>How to fold the A4 sheet</summary>
+        <div class="fold-map" aria-hidden="true"><span>5</span><span>4</span><span>3</span><span>2</span><span>6</span><span>7</span><span>8</span><span>1</span></div>
+        <ol>
+          <li>Print one side of A4 landscape at 100% (actual size). The top row is upside down for folding.</li>
+          <li>Fold along the light grey lines. Unfold and cut only the darker dashed line across the middle two panels.</li>
+          <li>Bring the long edges together with the pictures facing out. Push the short ends together until the slit opens into a diamond, then a cross.</li>
+          <li>Wrap the pages around with the title outside and the spine on the left.</li>
+        </ol>
+      </details>
+    </div>
+    <footer class="zine-actions">
+      <button class="btn ghost" id="zineReader"><svg><use href="#i-download"/></svg>Reader PDF</button>
+      <button class="btn primary" id="zineSheet"><svg><use href="#i-download"/></svg>A4 print PDF</button>
+    </footer>
   </section>
 
   <!-- Settings -->
@@ -302,7 +358,7 @@
         <button class="btn primary wide" id="btnInstall" hidden>Install app</button>
         <p class="install-help" id="installHelp"></p>
       </div>
-      <p class="fine"><strong>Pocket Instant · v19</strong><br>Works offline once installed. Your photos and videos are saved only on this device.<br>Captions use Pocket Print 54, with Caveat (SIL Open Font License) as a fallback.</p>
+      <p class="fine"><strong>Pocket Instant · v22</strong><br>Works offline once installed. Your photos and videos are saved only on this device.<br>Captions use Pocket Print 54, with Caveat (SIL Open Font License) as a fallback.</p>
     </div>
   </section>
 
@@ -349,7 +405,7 @@
       if (worker && window.isSecureContext) {
         try {
           const previous = worker.controller;
-          if (previous && (await caches.keys()).some(key => /^pocket-instant-v(?:[1-9]|1[0-8])$/.test(key))) {
+          if (previous && (await caches.keys()).some(key => /^pocket-instant-v(?:[1-9]|1[0-9]|2[01])$/.test(key))) {
             worker.addEventListener('controllerchange', () => location.reload(), { once: true });
             if (worker.controller !== previous) return location.reload();
             const registration = await worker.register('sw.js');
