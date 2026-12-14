@@ -279,12 +279,34 @@
       <i class="stripes" aria-hidden="true"></i>
     </header>
     <div class="zine-body">
+      <div class="cover-tabs">
+        <button id="frontTab" aria-pressed="true">Front cover</button>
+        <button id="backTab" aria-pressed="false">Back cover</button>
+      </div>
       <div class="zine-cover">
-        <canvas id="zineFront" width="891" height="1260" aria-label="Front cover preview"></canvas>
+        <button id="coverPreview" aria-label="Enlarge cover">
+          <canvas id="zineFront" width="891" height="1260" aria-label="Front cover"></canvas>
+          <canvas id="zineRear" width="891" height="1260" aria-label="Back cover" hidden></canvas>
+        </button>
         <div>
-          <label>Cover title<input id="zineTitle" maxlength="48" placeholder="Six moments" enterkeyhint="next"></label>
-          <label>Byline<input id="zineAuthor" maxlength="36" placeholder="Your name (optional)" enterkeyhint="done"></label>
+          <div class="cover-photo">
+            <select id="coverSource" aria-label="Cover photo"></select>
+            <button id="coverGallery" class="btn ghost" aria-label="Use another photo from gallery">Gallery</button>
+            <input id="coverFile" type="file" accept="image/*" hidden>
+          </div>
+          <div id="frontFields">
+            <label>Cover title<input id="zineTitle" maxlength="48" placeholder="Six moments" enterkeyhint="next"></label>
+            <label>Byline<input id="zineAuthor" maxlength="36" placeholder="Your name (optional)" enterkeyhint="done"></label>
+          </div>
+          <div id="backFields" hidden>
+            <label>Location<input id="zineLocation" maxlength="36" placeholder="Where was this?"></label>
+            <label>Event<input id="zineEvent" maxlength="40" placeholder="Occasion or date"></label>
+          </div>
         </div>
+      </div>
+      <div class="cover-copy" id="backCopy" hidden>
+        <label>About the creator<textarea rows="2" id="zineBio" maxlength="96" placeholder="A few words about you"></textarea></label>
+        <label>Picture story<textarea rows="3" id="zineStory" maxlength="200" placeholder="What connects these six moments?"></textarea></label>
       </div>
       <div class="zine-order">
         <h3>Print order</h3>
@@ -304,9 +326,43 @@
       </details>
     </div>
     <footer class="zine-actions">
-      <button class="btn ghost" id="zineReader"><svg><use href="#i-download"/></svg>Reader PDF</button>
-      <button class="btn primary" id="zineSheet"><svg><use href="#i-download"/></svg>A4 print PDF</button>
+      <button class="btn ghost" id="zineReader">Reader PDF</button>
+      <button class="btn ghost" id="zineSheet">A4 PDF</button>
+      <button class="btn primary" id="zineVertical"><svg><use href="#i-share"/></svg>9:16</button>
     </footer>
+  </section>
+
+  <dialog id="largeCover" aria-label="Cover preview">
+    <canvas width="891" height="1260"></canvas>
+    <form method="dialog"><button class="btn primary">Done</button></form>
+  </dialog>
+
+  <section id="zineSocial" class="overlay album-view zine" role="dialog" aria-label="Vertical export" hidden>
+    <header class="sheet-head">
+      <button id="socialBack" class="icon-btn" aria-label="Return to zine"><svg><use href="#i-back"/></svg></button>
+      <h2>Stories &amp; reels <small>9:16</small></h2><i class="stripes" aria-hidden="true"></i>
+    </header>
+    <p class="album-note" id="socialLoading" role="status">Preparing eight pages…</p>
+    <div class="social-body">
+      <div class="cover-tabs">
+        <button id="storyMode" aria-pressed="true">Story pages</button>
+        <button id="reelMode" aria-pressed="false">Reel / Short</button>
+      </div>
+      <div class="social-preview">
+        <button class="icon-btn" id="prevStory" aria-label="Previous page"><svg><use href="#i-back"/></svg></button>
+        <img id="storyPreview" alt="Vertical zine page">
+        <video id="reelPreview" playsinline controls muted hidden></video>
+        <button class="icon-btn" id="nextStory" aria-label="Next page"><svg><use href="#i-back"/></svg></button>
+      </div>
+      <p id="socialStatus" role="status"></p>
+      <div class="social-actions">
+        <button id="saveStory" class="btn ghost">Save page</button>
+        <button id="allStories" class="btn ghost">Save all</button>
+        <button id="shareStory" class="btn primary">Share page</button>
+        <button id="makeReel" class="btn primary" hidden>Make video</button>
+      </div>
+      <p class="social-help" id="shareHint"></p>
+    </div>
   </section>
 
   <!-- Settings -->
@@ -367,7 +423,7 @@
         <button class="btn primary wide" id="btnInstall" hidden>Install app</button>
         <p class="install-help" id="installHelp"></p>
       </div>
-      <p class="fine"><strong>Pocket Instant · v23</strong><br>Works offline once installed. Your photos and videos are saved only on this device.<br>Captions use Pocket Print 54, with Caveat (SIL Open Font License) as a fallback.</p>
+      <p class="fine"><strong>Pocket Instant · v24</strong><br>Works offline once installed. Your photos and videos are saved only on this device.<br>Captions use Pocket Print 54, with Caveat (SIL Open Font License) as a fallback.</p>
     </div>
   </section>
 
@@ -414,7 +470,7 @@
       if (worker && window.isSecureContext) {
         try {
           const previous = worker.controller;
-          if (previous && (await caches.keys()).some(key => /^pocket-instant-v(?:[1-9]|1[0-9]|2[0-2])$/.test(key))) {
+          if (previous && (await caches.keys()).some(key => /^pocket-instant-v(?:[1-9]|1[0-9]|2[0-3])$/.test(key))) {
             worker.addEventListener('controllerchange', () => location.reload(), { once: true });
             if (worker.controller !== previous) return location.reload();
             const registration = await worker.register('sw.js');

@@ -1175,7 +1175,7 @@ async function savePrint() {
 }
 
 // ---------------- Album ----------------
-const setZinePhotos = bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, isIOS, makeGalleryPrint });
+const setZinePhotos = bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, isIOS, makeGalleryPrint, decodePhoto, blobToImage });
 let albumUrls = [];
 async function refreshAlbumButton() {
   try {
@@ -2275,7 +2275,7 @@ function bindEvents() {
 
   // Keyboard (desktop): space/enter = shutter, P = print lever, C = reset dials, M = menu.
   window.addEventListener('keydown', (e) => {
-    if (installIntro.open) return;
+    if (installIntro.open || $('largeCover').open) return;
     if (e.key === 'Escape' && e.target.tagName !== 'SELECT') {
       if (overlayStack.length) closeTopOverlay();
       else if (cancelCountdown) cancelCountdown();

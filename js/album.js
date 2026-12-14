@@ -62,6 +62,14 @@ export const album = {
 // camera album so they never affect the last shot, album count or film pack.
 const DRAFT_DB = 'pocket-instant-zine';
 export const galleryDraft = {
+  async covers() {
+    const record = await tx('readonly', s => reqP(s.get('covers')), DRAFT_DB);
+    return record?.images || {};
+  },
+  saveCovers(images) {
+    return tx('readwrite', s => reqP(Object.keys(images).length
+      ? s.put({ id: 'covers', images }) : s.delete('covers')), DRAFT_DB);
+  },
   async load() {
     const record = await tx('readonly', s => reqP(s.get('gallery')), DRAFT_DB);
     return record?.prints || [];

@@ -1,93 +1,31 @@
 import { canvasToBlob } from './print.js';
 import { galleryDraft } from './album.js';
+import { bindCovers } from './zine-covers.js';
+import { bindSocial } from './zine-social.js';
 import { zinePDF } from './zine-pdf.js';
 
 const $ = id => document.getElementById(id);
 const draftKey = 'pocket-instant-zine';
 const count = 6;
 
-// Render the same cover for the editor and the PDF. Keep the paper margins white
-// so a home printer can reproduce the whole design without borderless printing.
-function drawCover(canvas, title, author, back = false) {
-  const ctx = canvas.getContext('2d');
-  const ink = '#183635', red = '#cc402a', gold = '#f5ae3c';
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, 891, 1260);
-  ctx.fillStyle = '#f5f2e9';
-  ctx.fillRect(72, 72, 747, 1116);
-  ctx.strokeStyle = ink;
-  ctx.lineWidth = 4;
-  ctx.strokeRect(72, 72, 747, 1116);
-  function type(text, x, y, font, color = ink, width = 650) {
-    ctx.font = font;
-    ctx.fillStyle = color;
-    ctx.fillText(text, x, y, width);
-  }
-  ctx.save();
-  ctx.transform(1,0,-0.3,1,115,128);
-  [red, '#eb7738', gold].forEach((color, i) => {
-    ctx.fillStyle = color;
-    ctx.fillRect(i*29, 0, 24, 54);
-  });
-  ctx.restore();
-  type('POCKET INSTANT', 225, 175, 'bold 44px sans-serif');
-  ctx.fillStyle = ink;
-  ctx.fillRect(110, 225, 671, 3);
-  ctx.fillRect(110, 997, 671, 3);
-  if (back) {
-    type('06', 107, 748, '900 410px sans-serif', red);
-    type('INSTANT PRINTS', 118, 859, 'bold 66px monospace');
-    type('MADE WITH POCKET INSTANT', 118, 1113, 'bold 40px monospace');
-    return;
-  }
-  // Fit words on up to four lines. Canvas maxWidth also constrains long,
-  // unbroken titles without dropping any characters.
-  const words = title.toUpperCase().split(/\s+/);
-  let size = 196, lines;
-  for (; size >= 44; size -= 4) {
-    ctx.font = '900 ' + size + 'px sans-serif';
-    lines = [''];
-    for (const word of words) {
-      const last = lines.length - 1;
-      const joined = lines[last] ? lines[last] + ' ' + word : word;
-      if (lines[last] && ctx.measureText(joined).width > 650) lines.push(word);
-      else lines[last] = joined;
-    }
-    if (size * lines.length <= 565 && lines.every(line => ctx.measureText(line).width <= 655)) break;
-  }
-  lines.forEach((line, i) => {
-    type(line, 111, 540 + (i - (lines.length-1)/2 + .36)*size, '900 ' + size + 'px sans-serif',
-      i === lines.length-1 ? red : ink);
-  });
-  ctx.fillStyle = red;
-  ctx.fillRect(134, 901, 620, 9);
-  for (let i = 0; i < count; i++) {
-    for (const [radius, color] of [[18,ink],[11,i === count-1 ? gold : '#fff']]) {
-      ctx.beginPath();
-      ctx.arc(134+i*124, 905, radius, 0, Math.PI*2);
-      ctx.fillStyle = color;
-      ctx.fill();
-    }
-  }
-  type(author || 'SIX FRAMES', 112, 1115, 'bold 57px sans-serif');
-}
-
 async function coverPage(canvas) {
   return { width: canvas.width, height: canvas.height, jpeg: await canvasToBlob(canvas, 'image/jpeg', .96) };
 }
 
-export function bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, isIOS, makeGalleryPrint }) {
+export function bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, isIOS, makeGalleryPrint, decodePhoto, blobToImage }) {
   const picker = $('zinePhotos'), sequence = $('zineSequence');
   const title = $('zineTitle'), author = $('zineAuthor');
   const gallery = $('zineGallery'), files = $('zineFiles'), guide = $('zineGuide');
   let choices = [], selected = [], swap = -1, session = 0, loading = false;
   const coverTitle = () => title.value.trim() || title.placeholder;
-  const preview = () => drawCover($('zineFront'), coverTitle(), author.value.trim());
+  const covers = bindCovers({ decodePhoto, blobToImage, toast, remember });
+  const fileName = () => coverTitle().replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'Pocket Instant';
+  bindSocial({ pushOverlay, closeTopOverlay, toast, downloadBlob, fileName, pages: covers.pages });
 
   function remember() {
     try {
       const ids = selected.map(p => p.id);
-      localStorage.setItem(draftKey, JSON.stringify({ ids, title: title.value, author: author.value }));
+      localStorage.setItem(draftKey, JSON.stringify({ ids, ...covers.draft() }));
     } catch { toast('Draft storage unavailable. You can still export a PDF.'); }
   }
 
@@ -100,7 +38,7 @@ export function bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, is
       button.setAttribute('aria-label', n >= 0 ? 'Position ' + (n+1) + ', ' + label : label);
     });
     $('zineCount').textContent = selected.length + ' / ' + count;
-    $('zineClear').disabled = loading || (!selected.length && !title.value && !author.value);
+    $('zineClear').disabled = loading || (!selected.length && !covers.hasContent());
     $('zineArrange').disabled = loading || selected.length !== count;
     gallery.disabled = loading || selected.length === count;
     picker.inert = loading;
@@ -162,16 +100,16 @@ export function bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, is
     let draft;
     try { draft = JSON.parse(localStorage.getItem(draftKey)); } catch { /* storage unavailable */ }
     const ids = Array.isArray(draft?.ids) ? draft.ids : [];
-    title.value = draft?.title || '';
-    author.value = draft?.author || '';
+    const restore = covers.load(draft || {});
     pushOverlay($('zinePick'), () => {
       session++;
+      covers.close();
       picker.replaceChildren();
       for (const photo of choices) if (photo.url) URL.revokeObjectURL(photo.url);
       choices = [];
       selected = [];
     });
-    if (ids.some(id => typeof id === 'string')) {
+    if (draft?.hasCoverPhotos || ids.some(id => typeof id === 'string')) {
       loading = true;
       guide.textContent = 'Opening your draft…';
       updatePicker();
@@ -182,6 +120,8 @@ export function bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, is
       } catch { if (token === session) toast('Could not open the gallery draft.'); }
       if (token !== session) return;
     }
+    await restore;
+    if (token !== session) return;
     loading = false;
     selected = [...new Set(ids)].map(id => choices.find(p => p.id === id)).filter(Boolean).slice(0, count);
     renderChoices();
@@ -223,7 +163,7 @@ export function bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, is
     $('zineHint').textContent = swap < 0 ? 'Tap two prints to swap their places.' : 'Choose a print to swap with ' + (swap+1) + '.';
   }
 
-  function showOrder() {
+  function showOrder(reset = false) {
     swap = -1;
     sequence.replaceChildren();
     selected.forEach((photo, i) => {
@@ -238,13 +178,14 @@ export function bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, is
       });
       sequence.append(button);
     });
+    covers.display(selected, sequence, reset);
     showSwap();
     updatePicker();
   }
 
   $('zineClear').onclick = () => {
     selected = [];
-    title.value = author.value = '';
+    covers.clear();
     for (const p of choices) if (p.gallery) URL.revokeObjectURL(p.url);
     choices = choices.filter(p => !p.gallery);
     saveGallery();
@@ -253,8 +194,7 @@ export function bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, is
   };
   $('zineClose').onclick = $('zineBack').onclick = closeTopOverlay;
   $('zineArrange').onclick = () => {
-    preview();
-    showOrder();
+    showOrder(true);
     pushOverlay($('zineEdit'), () => {
       sequence.replaceChildren();
       updatePicker();
@@ -267,7 +207,6 @@ export function bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, is
     remember();
     showOrder();
   };
-  title.oninput = author.oninput = () => { preview(); remember(); };
   title.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) author.focus(); };
   author.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) author.blur(); };
 
@@ -276,22 +215,17 @@ export function bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, is
     const reader = $('zineReader'), print = $('zineSheet');
     const first = sequence.firstChild;
     const stillHere = () => first && sequence.firstChild === first;
-    reader.disabled = print.disabled = body.inert = true;
+    reader.disabled = print.disabled = $('zineVertical').disabled = body.inert = true;
     try {
-      const back = document.createElement('canvas');
-      back.width = 891;
-      back.height = 1260;
-      drawCover(back, '', '', true);
-      const photos = selected.map(async (photo, i) => {
-        const img = sequence.children[i].firstChild;
-        await img.decode();
-        return { jpeg: photo.print, width: img.naturalWidth, height: img.naturalHeight };
-      });
-      const pages = await Promise.all([coverPage($('zineFront')), ...photos, coverPage(back)]);
+      const pictures = await covers.pages();
+      if (!stillHere()) return;
+      const pages = await Promise.all(pictures.map((image, index) => {
+        if (index === 0 || index === count+1) return coverPage(image);
+        return { jpeg: selected[index-1].print, width: image.naturalWidth, height: image.naturalHeight };
+      }));
       if (!stillHere()) return;
       const pdf = zinePDF(pages, sheet);
-      const fileName = coverTitle().replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'Pocket Instant';
-      const name = fileName + (sheet ? ' - A4.pdf' : ' - Reader.pdf');
+      const name = fileName() + (sheet ? ' - A4.pdf' : ' - Reader.pdf');
       if (isIOS && navigator.canShare && navigator.share) {
         const files = [new File([pdf], name, {type: pdf.type})];
         if (navigator.canShare({files})) {
@@ -304,7 +238,7 @@ export function bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, is
       if (stillHere()) toast('Could not make the PDF. Check your six prints and try again.');
       console.warn('Zine export failed', error);
     } finally {
-      reader.disabled = print.disabled = body.inert = false;
+      reader.disabled = print.disabled = $('zineVertical').disabled = body.inert = false;
     }
   }
   $('zineSheet').onclick = () => save(true);
