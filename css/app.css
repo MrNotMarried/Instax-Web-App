@@ -1095,3 +1095,12 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 
   #zineFront { width: 90px; }
   #zineGuide { margin-top: 9px; }
 }
+
+.zine-source { width: min(100%, 580px); margin: 14px auto 0; padding: 0 16px; text-align: center; }
+.zine-source .btn { width: 100%; background: var(--chip); }
+#zineGuide { margin: 8px 0 0; }
+@media (orientation: landscape) and (max-height: 550px) {
+  .zine-source { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
+  .zine-source .btn { width: auto; flex: none; }
+  #zineGuide { margin: 0; text-align: left; }
+}

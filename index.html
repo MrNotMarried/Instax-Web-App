@@ -254,8 +254,17 @@
       <h2>Choose six prints</h2>
       <i class="stripes" aria-hidden="true"></i>
     </header>
-    <p class="album-note" id="zineGuide"></p>
+    <div class="zine-source">
+      <button class="btn ghost" id="zineGallery"><svg aria-hidden="true"><use href="#i-landscape"/></svg>Add from gallery</button>
+      <input type="file" id="zineFiles" accept="image/*" multiple hidden>
+      <p class="album-note" id="zineGuide" role="status"></p>
+    </div>
     <div id="zinePhotos" class="album-grid"></div>
+    <div id="zineEmpty" class="album-empty" hidden>
+      <div class="blank-print" aria-hidden="true"><i class="stripes"></i></div>
+      <h3>Six photos, one zine</h3>
+      <p>Choose photos from your device to make<br>an eight-page booklet on one A4 sheet.</p>
+    </div>
     <footer class="zine-actions">
       <button class="btn ghost" id="zineClear">Clear draft</button>
       <span id="zineCount" role="status"></span>
@@ -358,7 +367,7 @@
         <button class="btn primary wide" id="btnInstall" hidden>Install app</button>
         <p class="install-help" id="installHelp"></p>
       </div>
-      <p class="fine"><strong>Pocket Instant · v22</strong><br>Works offline once installed. Your photos and videos are saved only on this device.<br>Captions use Pocket Print 54, with Caveat (SIL Open Font License) as a fallback.</p>
+      <p class="fine"><strong>Pocket Instant · v23</strong><br>Works offline once installed. Your photos and videos are saved only on this device.<br>Captions use Pocket Print 54, with Caveat (SIL Open Font License) as a fallback.</p>
     </div>
   </section>
 
@@ -405,7 +414,7 @@
       if (worker && window.isSecureContext) {
         try {
           const previous = worker.controller;
-          if (previous && (await caches.keys()).some(key => /^pocket-instant-v(?:[1-9]|1[0-9]|2[01])$/.test(key))) {
+          if (previous && (await caches.keys()).some(key => /^pocket-instant-v(?:[1-9]|1[0-9]|2[0-2])$/.test(key))) {
             worker.addEventListener('controllerchange', () => location.reload(), { once: true });
             if (worker.controller !== previous) return location.reload();
             const registration = await worker.register('sw.js');

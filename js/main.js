@@ -5,7 +5,7 @@ import {
 import { Renderer, cropFor } from './renderer.js';
 import { Camera } from './camera.js';
 import {
-  composePrint, geometry, photoWindow, photoWindowFrac, FRAMES, canvasToBlob, printToBlob, ensureFonts, captionFontName, setCaptionFont, formatStamp, stampOf, drawSevenSeg, sevenSegWidth,
+  composePrint, geometry, photoWindow, photoWindowFrac, FRAMES, canvasToBlob, printToBlob, isInstantPrint, ensureFonts, captionFontName, setCaptionFont, formatStamp, stampOf, drawSevenSeg, sevenSegWidth,
 } from './print.js';
 import { ClipRecorder, renderVideoPrint, videoSupported, extFor } from './video.js';
 import { album } from './album.js';
@@ -62,6 +62,9 @@ let renderer = null;
 const camera = new Camera(video);
 let sourceKind = 'none';        // 'camera' | 'image' | 'none'
 let importCanvas = null;
+let libraryPrintId = null;      // print made from this particular import
+let failedImport = false;
+const libraryActive = () => sourceKind === 'image' && !sample;
 let uploadedSrc = null;
 let zoom = 1;
 let busy = false;
@@ -236,6 +239,8 @@ async function startCamera(facing = state.facing) {
     sourceKind = 'camera';
     fitFinder();
     importCanvas = null;
+    libraryPrintId = null;
+    failedImport = false;
     sample = false;
     uploadedSrc = null;
     state.facing = camera.facing;
@@ -318,7 +323,7 @@ function renderCapture(extra = {}) {
   const f = fmt();
   const w = Math.round(f.img[0] * PX_PER_MM), h = Math.round(f.img[1] * PX_PER_MM);
   const src = currentSource();
-  renderer.uploadSource(src);
+  if (!renderer.uploadSource(src)) throw new Error('Could not load the current photo');
   uploadedSrc = src;
   const p = buildParams(extra);
   if (p.hasB) p.ghost = 1;
@@ -380,7 +385,7 @@ function checkPack() {
   return true;
 }
 
-async function shoot() {
+async function shoot(printNow = false) {
   if (busy || bulb || startingCamera) return;
   hideReview();
   if (!hasSource()) { toast('Start the camera or import a photo first'); return; }
@@ -401,7 +406,7 @@ async function shoot() {
     finally { await flash.off(); }
     if (!flash.power) shutterBlink();
     firstShot = null;
-    await finishShot(photo);
+    await finishShot(photo, printNow);
   } catch (e) {
     console.error(e);
     toast('Something went wrong taking that photo');
@@ -497,7 +502,7 @@ function newRecord(type, created, photoBlob) {
 }
 
 // Saved to the album straight away; printing happens with the lever (or right away with auto-print).
-async function storeShot(rec, photo) {
+async function storeShot(rec, photo, printNow = false) {
   const printCanvas = await composePrint({ ...rec, photo, date: rec.created });
   rec.print = await printToBlob(printCanvas);
   try {
@@ -509,11 +514,13 @@ async function storeShot(rec, photo) {
   // Always give an unsaved shot a chance to be exported. A six-second
   // review could disappear before someone notices the storage failure.
   const stored = rec.id != null;
+  failedImport = false;
+  if (libraryActive()) libraryPrintId = rec.id ?? null;
   if (stored && state.pack) { state.packLeft = Math.max(0, state.packLeft - 1); save(); }
   sessionSeed = Math.random();
   refreshAlbumButton();
   requestPersistence();
-  if (state.autoPrint || !stored) {
+  if (printNow || state.autoPrint || !stored) {
     pending = null;
     await openPrint(rec, { photo, printCanvas, animate: stored });
   } else {
@@ -523,10 +530,10 @@ async function storeShot(rec, photo) {
   }
 }
 
-async function finishShot(photoCanvas) {
+async function finishShot(photoCanvas, printNow = false) {
   const created = Date.now();
   const photoBlob = await canvasToBlob(photoCanvas, 'image/jpeg', 0.93);
-  await storeShot(newRecord('photo', created, photoBlob), photoCanvas);
+  await storeShot(newRecord('photo', created, photoBlob), photoCanvas, printNow);
 }
 
 // ---------------- Review on the LCD ----------------
@@ -558,16 +565,28 @@ function hideReview() {
 // ---------------- Print lever ----------------
 async function pullLever() {
   if (busy || overlayStack.length) return;
-  setBusy(true);
+  if (failedImport) { toast('Choose another image or take a new shot first.'); return; }
   const lever = $('btnLever');
   lever.classList.add('pulled');
   playClick();
   haptic(25);
-  await wait(280);
-  lever.classList.remove('pulled');
+  clearTimeout(pullLever.release);
+  pullLever.release = setTimeout(() => lever.classList.remove('pulled'), 280);
+  // PRINT on a fresh import is a capture. A subsequent pull reopens that
+  // print by ID, even if a different record is now newest in the album.
+  if (libraryActive() && (libraryPrintId == null || firstShot)) {
+    $('toast').classList.remove('show');
+    return shoot(true);
+  }
+  setBusy(true);
   try {
+    await wait(280);
     let target = pending;
-    if (!target) {
+    if (!target && libraryActive()) {
+      const rec = await album.get(libraryPrintId);
+      if (!rec) { libraryPrintId = null; toast('Print removed. Pull again to make a new copy.'); return; }
+      target = { rec };
+    } else if (!target) {
       const list = await album.all();
       if (list.length) target = { rec: list[0] };
     }
@@ -1156,7 +1175,7 @@ async function savePrint() {
 }
 
 // ---------------- Album ----------------
-const setZinePhotos = bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, isIOS });
+const setZinePhotos = bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, isIOS, makeGalleryPrint });
 let albumUrls = [];
 async function refreshAlbumButton() {
   try {
@@ -1170,10 +1189,12 @@ async function renderAlbum() {
   albumUrls.forEach((u) => URL.revokeObjectURL(u));
   albumUrls = [];
   const grid = $('albumGrid');
+  $('makeZine').hidden = true;
   grid.innerHTML = '';
   let list = [];
   try { list = await album.all(); } catch (e) { toast('Couldn\'t open the album'); }
   setZinePhotos(list);
+  $('makeZine').hidden = false;
   $('albumEmpty').hidden = list.length > 0;
   grid.hidden = !list.length;
   document.querySelector('.album-note').hidden = !list.length;
@@ -1727,7 +1748,9 @@ function updateUI() {
   shutter.classList.toggle('bulb', !isVideo && state.mode === 'bulb');
   shutter.classList.toggle('second', !!two && !!firstShot);
   if (!clip && !cancelCountdown) shutter.setAttribute('aria-label', isVideo ? 'Record video' : 'Take photo');
-  $('btnLever').classList.toggle('ready', !!pending);
+  const printImport = libraryActive() && libraryPrintId == null && !failedImport;
+  $('btnLever').classList.toggle('ready', !!pending || printImport);
+  $('btnLever').setAttribute('aria-label', printImport ? 'Print imported photo' : 'Print lever: print the last shot');
   updateFinderStamp();
 
   const badges = [];
@@ -1753,19 +1776,33 @@ function updateUI() {
 
 // ---------------- Import from library ----------------
 function pickFile() { unlockAudio(); $('fileInput').click(); }
+async function decodePhoto(file) {
+  const img = await blobToImage(file);
+  const max = Math.min(2048, renderer?.maxSize || 2048);
+  const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+  canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
 async function importFile(file, isSample = false) {
   if (!file || !renderer || busy) return;
+  if (!isSample) {
+    // The previous review is no longer the requested subject. Lock capture
+    // while the native picker hands off a potentially large image.
+    setBusy(true);
+    hideReview();
+    pending = null;
+    libraryPrintId = null;
+  }
   try {
-    const img = await blobToImage(file);
-    const max = Math.min(2048, renderer ? renderer.maxSize : 2048);
-    const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-    const c = document.createElement('canvas');
-    c.width = Math.round(img.naturalWidth * s);
-    c.height = Math.round(img.naturalHeight * s);
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    if (isSample && currentSource()) return;
+    const canvas = await decodePhoto(file);
+    if (isSample && (currentSource() || busy)) return;
     sample = isSample;
-    importCanvas = c;
+    importCanvas = canvas;
+    if (!isSample) failedImport = false;
     if (state.capture === 'video') {
       state.capture = 'photo';
       if (!isSample) save();
@@ -1776,13 +1813,36 @@ async function importFile(file, isSample = false) {
     uploadedSrc = null;
     if (twoKind() !== 2) firstShot = null;
     zoom = 1;
-    hideReview();
     $('finderMsg').hidden = true;
     updateUI();
-    if (!isSample) toast('Turn the lens & film dials, then press the shutter');
+    if (!isSample) toast(twoKind() ? TWO_TIPS[twoKind()] : 'Pull PRINT to print this photo, or press the shutter.');
   } catch (e) {
     if (isSample) showFinderMsg('Use your camera or choose a photo.');
-    else toast('Couldn\'t open that image');
+    else {
+      failedImport = true;
+      updateUI();
+      toast('Could not open this image. Try a JPEG or PNG.', 4000);
+    }
+  } finally {
+    if (!isSample) setBusy(false);
+  }
+}
+
+// Zine imports use the print settings without touching the live camera,
+// its GPU textures, the album or the simulated film pack.
+async function makeGalleryPrint(file) {
+  const photo = await decodePhoto(file);
+  try {
+    const created = Date.now();
+    const settings = newRecord('photo', created, null);
+    // Reuse a finished print's pixels, stripping any private file metadata.
+    const canvas = await isInstantPrint(file, photo) ? photo
+      : await composePrint({ ...settings, photo, date: created });
+    const print = await printToBlob(canvas);
+    if (!print) throw new Error('Photo could not be framed');
+    return { id: 'gallery-' + created + '-' + settings.seed, created, print, gallery: true };
+  } finally {
+    photo.width = photo.height = 0;
   }
 }
 
@@ -2152,6 +2212,7 @@ function bindEvents() {
       toast('Could not delete this print. Please try again.');
       return;
     }
+    if (libraryPrintId === cur.rec.id) libraryPrintId = null;
     if (pending?.rec.id === cur.rec.id) { pending = null; updateUI(); }
     refreshAlbumButton();
     if (current === cur) closeTopOverlay();

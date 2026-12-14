@@ -783,6 +783,16 @@ export function canvasToBlob(cv, type = 'image/jpeg', q = 0.92) {
   });
 }
 
+// Match the print sizes and the JFIF density written by printToBlob. Image
+// dimensions alone could also match an ordinary cropped gallery photo.
+export async function isInstantPrint(file, canvas) {
+  if (file.size < 20 || !file.arrayBuffer || !Object.values(FORMATS).some(({ film }) =>
+    canvas.width === film[0] * PX_PER_MM && canvas.height === film[1] * PX_PER_MM)) return false;
+  const h = new DataView(await file.slice(0, 20).arrayBuffer());
+  return h.getUint32(0) === 0xffd8ffe0 && h.getUint32(6) === 0x4a464946 &&
+    h.getUint8(13) === 2 && h.getUint16(14) === PX_PER_MM * 10 && h.getUint16(16) === PX_PER_MM * 10;
+}
+
 // Canvas JPEG encoders often omit the physical size. For a JFIF header,
 // set both axes to pixels per centimetre without re-encoding the picture.
 export async function printToBlob(canvas) {

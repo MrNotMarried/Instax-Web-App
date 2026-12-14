@@ -1,4 +1,5 @@
 import { canvasToBlob } from './print.js';
+import { galleryDraft } from './album.js';
 import { zinePDF } from './zine-pdf.js';
 
 const $ = id => document.getElementById(id);
@@ -75,10 +76,11 @@ async function coverPage(canvas) {
   return { width: canvas.width, height: canvas.height, jpeg: await canvasToBlob(canvas, 'image/jpeg', .96) };
 }
 
-export function bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, isIOS }) {
+export function bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, isIOS, makeGalleryPrint }) {
   const picker = $('zinePhotos'), sequence = $('zineSequence');
   const title = $('zineTitle'), author = $('zineAuthor');
-  let choices = [], selected = [], swap = -1;
+  const gallery = $('zineGallery'), files = $('zineFiles'), guide = $('zineGuide');
+  let choices = [], selected = [], swap = -1, session = 0, loading = false;
   const coverTitle = () => title.value.trim() || title.placeholder;
   const preview = () => drawCover($('zineFront'), coverTitle(), author.value.trim());
 
@@ -98,8 +100,17 @@ export function bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, is
       button.setAttribute('aria-label', n >= 0 ? 'Position ' + (n+1) + ', ' + label : label);
     });
     $('zineCount').textContent = selected.length + ' / ' + count;
-    $('zineClear').disabled = !selected.length && !title.value && !author.value;
-    $('zineArrange').disabled = selected.length !== count;
+    $('zineClear').disabled = loading || (!selected.length && !title.value && !author.value);
+    $('zineArrange').disabled = loading || selected.length !== count;
+    gallery.disabled = loading || selected.length === count;
+    picker.inert = loading;
+    picker.hidden = !choices.length;
+    $('zineEmpty').hidden = !!choices.length;
+    if (!loading) {
+      guide.textContent = selected.length === count ? 'Six selected. Tap a numbered print to remove it.'
+        : choices.length ? 'Choose in story order. Gallery photos stay in this draft.'
+        : 'Choose up to six photos. Framed copies stay in this draft.';
+    }
   }
 
   function tile(photo, label) {
@@ -114,19 +125,16 @@ export function bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, is
     return button;
   }
 
-  function openPicker(photos) {
-    choices = photos;
-    let draft;
-    try { draft = JSON.parse(localStorage.getItem(draftKey)); } catch { /* storage unavailable */ }
-    const ids = Array.isArray(draft?.ids) ? draft.ids : [];
-    selected = [...new Set(ids)].map(id => choices.find(p => p.id === id)).filter(Boolean).slice(0, count);
-    title.value = draft?.title || '';
-    author.value = draft?.author || '';
-    $('zineGuide').textContent = photos.length < count
-      ? 'Take ' + (count - photos.length) + ' more photo' + (photos.length === 5 ? '' : 's') + ' to finish your zine. Your picks stay here.'
-      : 'Tap in story order. You can rearrange the prints next.';
+  function saveGallery() {
+    const prints = selected.filter(p => p.gallery).map(({ id, created, print }) =>
+      ({ id, created, print, gallery: true }));
+    galleryDraft.save(prints).catch(() => toast('Gallery draft could not be saved. Export before leaving.'));
+  }
+
+  function renderChoices() {
+    picker.replaceChildren();
     for (const photo of choices) {
-      photo.url = URL.createObjectURL(photo.print);
+      photo.url ||= URL.createObjectURL(photo.print);
       const button = tile(photo);
       button.firstChild.loading = 'lazy';
       button.addEventListener('click', () => {
@@ -134,20 +142,81 @@ export function bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, is
         if (pos >= 0) selected.splice(pos, 1);
         else if (selected.length < count) selected.push(photo);
         else { toast('Tap a numbered print to replace it.'); return; }
+        if (photo.gallery) {
+          URL.revokeObjectURL(photo.url);
+          choices.splice(choices.indexOf(photo), 1);
+          button.remove();
+          saveGallery();
+        }
         updatePicker();
         remember();
       });
       picker.append(button);
     }
     updatePicker();
+  }
+
+  async function openPicker(photos) {
+    const token = ++session;
+    choices = photos.map(photo => ({ ...photo }));
+    let draft;
+    try { draft = JSON.parse(localStorage.getItem(draftKey)); } catch { /* storage unavailable */ }
+    const ids = Array.isArray(draft?.ids) ? draft.ids : [];
+    title.value = draft?.title || '';
+    author.value = draft?.author || '';
     pushOverlay($('zinePick'), () => {
+      session++;
       picker.replaceChildren();
-      for (const photo of choices) URL.revokeObjectURL(photo.url);
+      for (const photo of choices) if (photo.url) URL.revokeObjectURL(photo.url);
       choices = [];
       selected = [];
     });
+    if (ids.some(id => typeof id === 'string')) {
+      loading = true;
+      guide.textContent = 'Opening your draft…';
+      updatePicker();
+      try {
+        const saved = await galleryDraft.load();
+        if (token !== session) return;
+        choices.unshift(...saved.filter(p => ids.includes(p.id)));
+      } catch { if (token === session) toast('Could not open the gallery draft.'); }
+      if (token !== session) return;
+    }
+    loading = false;
+    selected = [...new Set(ids)].map(id => choices.find(p => p.id === id)).filter(Boolean).slice(0, count);
+    renderChoices();
     picker.scrollTop = 0;
   }
+
+  gallery.onclick = () => files.click();
+  files.onchange = async () => {
+    const incoming = Array.from(files.files);
+    files.value = '';
+    if (loading || !incoming.length || $('zinePick').hidden) return;
+    const token = session;
+    const added = [];
+    let failed = 0;
+    loading = true;
+    updatePicker();
+    // Decode serially to avoid holding several full-resolution camera photos.
+    for (const file of incoming) {
+      if (selected.length + added.length === count) break;
+      guide.textContent = 'Framing photo ' + (added.length + failed + 1) + '…';
+      try { added.push(await makeGalleryPrint(file)); } catch { failed++; }
+      if (token !== session) return;
+    }
+    loading = false;
+    if (added.length) {
+      choices.unshift(...added);
+      selected.push(...added);
+      saveGallery();
+      remember();
+      renderChoices();
+      picker.scrollTop = 0;
+    } else updatePicker();
+    if (failed) toast('Some photos could not open. Try JPEG or PNG.', 4000);
+    else if (added.length < incoming.length) toast('Only the first ' + added.length + ' fit this zine.');
+  };
 
   function showSwap() {
     Array.from(sequence.children).forEach((b, i) => b.setAttribute('aria-pressed', swap === i));
@@ -176,8 +245,11 @@ export function bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, is
   $('zineClear').onclick = () => {
     selected = [];
     title.value = author.value = '';
+    for (const p of choices) if (p.gallery) URL.revokeObjectURL(p.url);
+    choices = choices.filter(p => !p.gallery);
+    saveGallery();
     remember();
-    updatePicker();
+    renderChoices();
   };
   $('zineClose').onclick = $('zineBack').onclick = closeTopOverlay;
   $('zineArrange').onclick = () => {
@@ -241,7 +313,6 @@ export function bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, is
   return list => {
     const photos = list.filter(p => p.type !== 'video' && p.print)
       .map(({ id, created, caption, print }) => ({ id, created, caption, print }));
-    $('makeZine').hidden = !photos.length;
     $('makeZine').onclick = () => openPicker(photos);
   };
 }
