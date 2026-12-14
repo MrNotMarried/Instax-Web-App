@@ -1,9 +1,11 @@
 // WebGL renderer: one uber-shader renders both the live viewfinder and the full-resolution capture.
+// Every lens effect scales with a "degree" (0..1), like a degree-control ring around the lens.
 
 const LENS_CODE = {
-  standard: 0, vignette: 1, soft: 2, fisheye: 3, kaleido: 4, mirror: 5,
+  normal: 0, vignette: 1, soft: 2, fisheye: 3, kaleido: 4, mirror: 5,
   'partial-red': 6, 'partial-yellow': 6, 'partial-green': 6, 'partial-blue': 6,
-  leak: 7, zoomblur: 8, tunnel: 9, closeup: 10,
+  leak: 7, zoomblur: 8, tunnel: 9, closeup: 10, glow: 11, blur: 12, monoblur: 13,
+  colorshift: 14, gradient: 15, prism: 16, flare: 17, half: 18, double: 0,
 };
 
 const VERT = `
@@ -29,9 +31,11 @@ uniform vec4 u_crop;
 uniform vec4 u_cropB;
 uniform float u_mirror;
 uniform float u_mirrorB;
-uniform float u_double;
+uniform float u_two;      // 0 none, 1 double exposure, 2 half-frame
+uniform float u_hasB;     // first exposure captured
 uniform float u_ghost;
 uniform float u_lens;
+uniform float u_deg;
 uniform vec2 u_res;
 uniform float u_seed;
 uniform float u_exposure;
@@ -45,6 +49,7 @@ uniform float u_mono;
 uniform float u_grain;
 uniform float u_vignette;
 uniform float u_split;
+uniform float u_canvas;
 uniform vec3 u_shadowCol;
 uniform vec3 u_highCol;
 uniform float u_partialHue;
@@ -65,26 +70,28 @@ vec3 rgb2hsv(vec3 c) {
   float e = 1.0e-10;
   return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
 }
-
-vec3 softLight(vec3 a, vec3 b) {
-  return (1.0 - 2.0 * b) * a * a + 2.0 * b * a;
+vec3 hsv2rgb(vec3 c) {
+  vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+  return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
 }
-
+vec3 softLight(vec3 a, vec3 b) { return (1.0 - 2.0 * b) * a * a + 2.0 * b * a; }
 vec3 screenB(vec3 a, vec3 b) { return 1.0 - (1.0 - a) * (1.0 - b); }
-
 bool isLens(float n) { return abs(u_lens - n) < 0.5; }
 
-// Sampling may reach outside the crop (fisheye shows a wider view) but stays inside the texture.
+vec3 sampA(vec2 uv) {
+  if (u_mirror > 0.5) uv.x = 1.0 - uv.x;
+  return texture2D(u_src, clamp(u_crop.xy + uv * u_crop.zw, 0.001, 0.999)).rgb;
+}
+vec3 sampB(vec2 uv) {
+  if (u_mirrorB > 0.5) uv.x = 1.0 - uv.x;
+  return texture2D(u_srcB, clamp(u_cropB.xy + uv * u_cropB.zw, 0.001, 0.999)).rgb;
+}
 vec3 srcAt(vec2 uv) {
-  vec2 ua = uv;
-  if (u_mirror > 0.5) ua.x = 1.0 - ua.x;
-  vec3 a = texture2D(u_src, clamp(u_crop.xy + ua * u_crop.zw, 0.001, 0.999)).rgb;
-  if (u_double > 0.5) {
-    vec2 ub = uv;
-    if (u_mirrorB > 0.5) ub.x = 1.0 - ub.x;
-    vec3 b = texture2D(u_srcB, clamp(u_cropB.xy + ub * u_cropB.zw, 0.001, 0.999)).rgb;
-    // The live preview shows the first exposure as a ghost; the capture screen-blends both.
-    vec3 blended = screenB(a * 0.82, b * 0.82);
+  vec3 a = sampA(uv);
+  if (u_two > 0.5 && u_two < 1.5 && u_hasB > 0.5) {
+    vec3 b = sampB(uv);
+    float w = 0.55 + 0.45 * u_deg;          // degree = weight of the first exposure
+    vec3 blended = screenB(a * 0.8, b * 0.8 * w);
     a = mix(a, blended, u_ghost);
   }
   return a;
@@ -92,71 +99,105 @@ vec3 srcAt(vec2 uv) {
 
 void main() {
   vec2 uv = v_uv;
+  float d = u_deg;
   float aspect = u_res.x / u_res.y;
   vec2 c = (uv - 0.5) * vec2(aspect, 1.0);
   float rMax = length(vec2(aspect, 1.0)) * 0.5;
   float r = length(c);
-  float rn = r / rMax;           // 0 at centre, 1 at the corners
+  float rn = r / rMax;              // 0 at centre, 1 at the corners
   float lensShade = 1.0;
+  float monoMask = 0.0;
+  float s1 = fract(u_seed * 7.13);
+  float s2 = fract(u_seed * 3.71);
 
   // ---- Lens geometry ----
-  if (isLens(3.0)) {             // fisheye: magnify the centre, compress the edges
-    float sr = pow(rn, 1.45) * 1.3;
+  if (isLens(3.0)) {                // fisheye
+    float k = 1.0 + 0.6 * d;
+    float sr = pow(rn, k) * (1.0 + 0.35 * d);
     vec2 dir = r > 0.0 ? c / r : vec2(0.0);
-    vec2 cc = dir * sr * rMax;
-    uv = cc / vec2(aspect, 1.0) + 0.5;
+    uv = dir * sr * rMax / vec2(aspect, 1.0) + 0.5;
     float circ = min(aspect, 1.0) * 0.5 / rMax;
-    lensShade = 1.0 - smoothstep(circ * 0.92, circ * 1.18, rn);
-  } else if (isLens(4.0)) {      // kaleidoscope (6 segments)
-    float seg = PI / 3.0;
-    float ang = atan(c.y, c.x) + PI / 2.0;
-    ang = mod(ang, seg);
+    lensShade = mix(1.0, 1.0 - smoothstep(circ * 0.92, circ * 1.18, rn), d);
+  } else if (isLens(4.0)) {         // kaleidoscope: degree sets the number of segments
+    float segs = floor(3.0 + d * 7.0) * 2.0;
+    float seg = 2.0 * PI / segs;
+    float ang = mod(atan(c.y, c.x) + PI / 2.0, seg);
     ang = abs(ang - seg * 0.5);
-    vec2 cc = vec2(cos(ang), sin(ang)) * r * 0.85;
-    uv = cc / vec2(aspect, 1.0) + 0.5;
-  } else if (isLens(5.0)) {      // mirror: left half reflected
+    uv = vec2(cos(ang), sin(ang)) * r * 0.85 / vec2(aspect, 1.0) + 0.5;
+  } else if (isLens(5.0)) {         // mirror
     if (uv.x > 0.5) uv.x = 1.0 - uv.x;
-  } else if (isLens(9.0)) {      // tunnel: nested repeats
-    float ref = rMax;
-    float lr = log2(max(r, 1.0e-4) / ref);
-    float f = fract(lr * 1.15);
-    float sr = ref * exp2(f - 1.0) * 1.6;
+  } else if (isLens(9.0)) {         // tunnel
+    float lr = log2(max(r, 1.0e-4) / rMax);
+    float f = fract(lr * (0.6 + 1.2 * d));
+    float sr = rMax * exp2(f - 1.0) * 1.6;
     vec2 dir = r > 0.0 ? c / r : vec2(0.0);
     uv = (dir * sr) / vec2(aspect, 1.0) + 0.5;
     lensShade = 0.7 + 0.3 * f;
   }
 
-  // ---- Sampling with blur kernels ----
-  vec3 col = srcAt(uv);
-  if (isLens(2.0)) {             // soft focus glow (Orton-style)
+  // ---- Sampling ----
+  vec3 col;
+  if (isLens(18.0)) {               // half-frame: two portrait halves side by side
+    bool left = uv.x < 0.5;
+    vec2 lu = vec2(left ? uv.x * 2.0 : uv.x * 2.0 - 1.0, uv.y);
+    col = (left && u_hasB > 0.5) ? sampB(lu) : sampA(lu);
+    float gap = 0.004 + 0.006 * d;
+    if (abs(uv.x - 0.5) < gap) col = vec3(0.06);
+  } else {
+    col = srcAt(uv);
+  }
+
+  if (isLens(2.0) || isLens(11.0)) {   // soft focus / soft glow
     vec3 acc = vec3(0.0);
     for (int i = 0; i < 12; i++) {
       float a = float(i) / 12.0 * 2.0 * PI;
-      vec2 o = vec2(cos(a), sin(a) * aspect) * 0.014;
-      acc += srcAt(uv + o) + srcAt(uv + o * 2.1);
+      vec2 o = vec2(cos(a), sin(a) * aspect) * (0.01 + 0.012 * d);
+      acc += srcAt(uv + o) + srcAt(uv + o * 2.2);
     }
     acc /= 24.0;
-    col = mix(col, screenB(col, acc * 0.85), 0.55);
-    col = mix(col, acc, 0.25);
-  } else if (isLens(8.0)) {      // radial zoom blur
-    vec3 acc = vec3(0.0);
-    vec2 toC = vec2(0.5) - uv;
-    for (int i = 0; i < 14; i++) {
-      float t = float(i) / 13.0;
-      acc += srcAt(uv + toC * t * 0.16 * rn);
+    if (isLens(2.0)) {
+      float k = clamp(d * 1.3, 0.0, 1.0);
+      col = mix(col, screenB(col, acc * 0.85), 0.55 * k);
+      col = mix(col, acc, 0.3 * k);
+    } else {
+      vec3 hl = max(acc - 0.5, 0.0) * 2.4;
+      col = screenB(col, (hl * vec3(1.0, 0.92, 0.84) + acc * 0.18) * (0.4 + 0.9 * d));
+      col = mix(col, acc, 0.12 * d);
     }
-    col = acc / 14.0;
-  } else if (isLens(10.0)) {     // close-up lens: soft edges
-    float amt = smoothstep(0.35, 0.95, rn);
+  } else if (isLens(12.0) || isLens(13.0)) {   // blur / mono blur: sharp centre, soft edges
+    float amt = smoothstep(0.12, 0.85, rn) * (0.3 + 0.9 * d);
     if (amt > 0.001) {
       vec3 acc = col;
       for (int i = 0; i < 12; i++) {
         float a = float(i) / 12.0 * 2.0 * PI;
-        vec2 o = vec2(cos(a), sin(a) * aspect) * 0.018 * amt;
-        acc += srcAt(uv + o);
+        vec2 o = vec2(cos(a), sin(a) * aspect) * 0.03 * amt;
+        acc += srcAt(uv + o) + srcAt(uv + o * 0.5);
+      }
+      col = acc / 25.0;
+    }
+    if (isLens(13.0)) monoMask = smoothstep(0.18, 0.6, rn) * clamp(0.4 + d, 0.0, 1.0);
+  } else if (isLens(8.0)) {         // radial zoom blur
+    vec3 acc = vec3(0.0);
+    vec2 toC = vec2(0.5) - uv;
+    for (int i = 0; i < 14; i++) acc += srcAt(uv + toC * (float(i) / 13.0) * 0.26 * d * rn);
+    col = acc / 14.0;
+  } else if (isLens(10.0)) {        // close-up: soft edges
+    float amt = smoothstep(0.35, 0.95, rn) * d;
+    if (amt > 0.001) {
+      vec3 acc = col;
+      for (int i = 0; i < 12; i++) {
+        float a = float(i) / 12.0 * 2.0 * PI;
+        acc += srcAt(uv + vec2(cos(a), sin(a) * aspect) * 0.024 * amt);
       }
       col = acc / 13.0;
     }
+  } else if (isLens(14.0)) {        // colour shift: RGB channels pull apart
+    vec2 off = (uv - 0.5) * 0.04 * d + vec2(0.006 * d, 0.0);
+    col = vec3(srcAt(uv + off).r, col.g, srcAt(uv - off).b);
+  } else if (isLens(16.0)) {        // light prism: a refracted ghost of the scene
+    vec3 g1 = srcAt(uv + vec2(0.07, 0.025) * d);
+    vec3 g2 = srcAt(uv - vec2(0.05, 0.02) * d);
+    col = screenB(col, (g1 * vec3(1.0, 0.35, 0.6) + g2 * vec3(0.3, 0.7, 1.0)) * 0.22 * d);
   }
 
   // ---- Colour pipeline ----
@@ -165,7 +206,6 @@ void main() {
   col.b *= 1.0 - u_temp * 0.22 + u_tint * 0.05;
   col.g *= 1.0 - u_tint * 0.16;
 
-  // Flash: bright, flat centre with falloff toward the edges; a coloured gel tints the lit area.
   if (u_flash > 0.0) {
     float fall = 1.0 - smoothstep(0.0, 1.05, rn);
     col = col * (1.0 + u_flash * 0.55 * fall) + u_flash * 0.05 * fall;
@@ -173,65 +213,92 @@ void main() {
     col = mix(col, col * u_gel * 1.25 + u_gel * 0.06, u_flash * (0.35 + 0.45 * fall) * step(0.01, 3.0 - (u_gel.r + u_gel.g + u_gel.b)));
   }
 
-  // Soft highlight shoulder.
   col = col / (1.0 + max(col - 0.85, 0.0) * 1.6);
   col = clamp(col, 0.0, 1.0);
 
-  // Contrast (S-curve blended with linear).
   vec3 lin = (col - 0.5) * u_contrast + 0.5;
-  vec3 s = col * col * (3.0 - 2.0 * col);
-  col = mix(lin, mix(col, s, clamp(u_contrast - 1.0, 0.0, 1.0)), 0.5);
-  col = clamp(col, 0.0, 1.0);
+  vec3 sc = col * col * (3.0 - 2.0 * col);
+  col = clamp(mix(lin, mix(col, sc, clamp(u_contrast - 1.0, 0.0, 1.0)), 0.5), 0.0, 1.0);
 
   float l = luma(col);
-  col = mix(vec3(l), col, u_saturation);
-  col = clamp(col, 0.0, 1.0);
+  col = clamp(mix(vec3(l), col, u_saturation), 0.0, 1.0);
 
-  // Partial colour: keep one hue, desaturate the rest.
-  if (isLens(6.0)) {
+  if (isLens(6.0)) {                // partial colour
     vec3 hsv = rgb2hsv(col);
-    float d = abs(hsv.x - u_partialHue);
-    d = min(d, 1.0 - d);
-    float keep = (1.0 - smoothstep(0.045, 0.1, d)) * smoothstep(0.12, 0.3, hsv.y);
+    float dd = abs(hsv.x - u_partialHue);
+    dd = min(dd, 1.0 - dd);
+    float keep = (1.0 - smoothstep(0.03 + 0.05 * d, 0.06 + 0.09 * d, dd)) * smoothstep(0.12, 0.3, hsv.y);
     l = luma(col);
-    vec3 boosted = mix(vec3(l), col, 1.35);
-    col = mix(vec3(l), boosted, keep);
+    col = mix(vec3(l), mix(vec3(l), col, 1.35), keep);
   }
 
-  // Split toning.
   if (u_split > 0.0) {
     l = luma(col);
     vec3 tone = mix(u_shadowCol, u_highCol, smoothstep(0.1, 0.9, l));
     col = mix(col, softLight(col, tone), u_split);
   }
 
-  // Fade (lifted blacks, softened whites).
   col = mix(vec3(u_fade), vec3(1.0 - u_fade * 0.35), col);
 
-  // Sepia and mono.
   vec3 sep = vec3(dot(col, vec3(0.393, 0.769, 0.189)), dot(col, vec3(0.349, 0.686, 0.168)), dot(col, vec3(0.272, 0.534, 0.131)));
   col = mix(col, min(sep, 1.0), u_sepia);
-  col = mix(col, vec3(luma(col)), u_mono);
+  col = mix(col, vec3(luma(col)), max(u_mono, monoMask));
 
-  // Light leak.
+  // ---- Light effects ----
   if (u_leak > 0.0) {
-    float s1 = fract(u_seed * 7.13);
-    float s2 = fract(u_seed * 3.71);
     vec2 p1 = vec2(-0.05, 0.15 + 0.6 * s1);
     vec2 p2 = vec2(1.08, 0.2 + 0.6 * s2);
     float d1 = length((uv - p1) * vec2(aspect, 1.0));
     float d2 = length((uv - p2) * vec2(aspect, 1.0));
     vec3 leak = vec3(1.0, 0.42, 0.12) * exp(-d1 * 3.2) * 1.1 + vec3(1.0, 0.25, 0.45) * exp(-d2 * 4.5) * 0.7;
-    float streak = exp(-abs(v_uv.y - (0.2 + 0.6 * s2)) * 14.0) * 0.25;
-    leak += vec3(1.0, 0.75, 0.4) * streak;
+    leak += vec3(1.0, 0.75, 0.4) * exp(-abs(v_uv.y - (0.2 + 0.6 * s2)) * 14.0) * 0.25;
     col = screenB(col, leak * u_leak);
   }
+  if (isLens(15.0)) {               // colour gradient wash
+    vec3 g0 = hsv2rgb(vec3(fract(0.9 + s1 * 0.3), 0.55, 1.0));
+    vec3 g1 = hsv2rgb(vec3(fract(0.55 + s2 * 0.3), 0.55, 1.0));
+    vec3 grad = mix(g0, g1, clamp(v_uv.y * 0.75 + v_uv.x * 0.25, 0.0, 1.0));
+    col = mix(col, softLight(col, grad), 0.85 * d);
+    col = mix(col, screenB(col, grad * 0.35), 0.6 * d);
+  }
+  if (isLens(16.0)) {               // light prism: rainbow refraction band
+    vec2 dir = normalize(vec2(1.0, 0.55));
+    float t = dot((v_uv - 0.5) * vec2(aspect, 1.0), dir) - (s1 - 0.5) * 0.5;
+    float band = exp(-pow(t / (0.07 + 0.05 * d), 2.0));
+    vec3 rainbow = hsv2rgb(vec3(fract(t * 3.0 + 0.1), 0.75, 1.0));
+    col = screenB(col, rainbow * band * 0.6 * d);
+  }
+  if (isLens(17.0)) {               // beam flare: anamorphic streak, glow and ghosts
+    vec2 p0 = vec2(0.22 + 0.56 * s1, 0.16 + 0.12 * s2);
+    vec2 q = (v_uv - p0) * vec2(aspect, 1.0);
+    float core = exp(-length(q) * 9.0);
+    float streak = exp(-abs(q.y) * 70.0) * exp(-abs(q.x) * 1.4);
+    vec2 bd = normalize(vec2(0.5, 1.0));
+    float perp = abs(q.x * bd.y - q.y * bd.x);
+    float along = dot(q, bd);
+    float beam = exp(-perp * 9.0) * smoothstep(-0.05, 0.12, along) * exp(-along * 1.1) * 0.4;
+    vec3 fl = vec3(1.0, 0.93, 0.82) * core * 1.3 + vec3(0.55, 0.75, 1.0) * streak * 0.9;
+    for (int i = 1; i < 5; i++) {
+      vec2 pos = mix(p0, vec2(1.0) - p0, float(i) / 4.0);
+      float dist = length((v_uv - pos) * vec2(aspect, 1.0));
+      float rad = 0.02 + 0.018 * float(i);
+      fl += vec3(0.45, 0.4, 1.0) * (1.0 - smoothstep(rad * 0.7, rad, dist)) * 0.12;
+    }
+    fl += vec3(1.0, 0.85, 0.6) * beam;
+    col = screenB(col, fl * (0.35 + 0.8 * d));
+  }
 
-  // Vignette.
-  col *= 1.0 - clamp(u_vignette, 0.0, 1.0) * smoothstep(0.35, 1.1, rn);
+  col *= 1.0 - clamp(u_vignette, 0.0, 1.2) * smoothstep(0.35, 1.1, rn);
   col *= lensShade;
 
-  // Grain.
+  // Canvas film: woven texture.
+  if (u_canvas > 0.0) {
+    vec2 tp = v_uv * vec2(aspect, 1.0) * 150.0 * PI;
+    float weave = sin(tp.x) * sin(tp.y + sin(tp.x * 0.5) * 0.8);
+    col *= 1.0 - u_canvas * 0.07 * (0.5 + 0.5 * weave);
+    col += u_canvas * 0.025 * hash(floor(v_uv * u_res * 0.5));
+  }
+
   float n = hash(floor(v_uv * u_res) + u_seed * 101.0) - 0.5;
   col += n * u_grain * (1.0 - luma(col) * 0.5);
 
@@ -308,7 +375,6 @@ export class Renderer {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   }
 
-  // Upload the current source (video, image or canvas) into texture A.
   uploadSource(src) {
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE0);
@@ -327,36 +393,39 @@ export class Renderer {
 
   _setUniforms(p, w, h, flipY) {
     const gl = this.gl, u = this.u;
-    gl.uniform1f(u.u_flipY, flipY ? 1 : 0);
+    const f1 = (name, v) => { if (u[name]) gl.uniform1f(u[name], v); };
+    f1('u_flipY', flipY ? 1 : 0);
     gl.uniform4fv(u.u_crop, p.crop);
-    gl.uniform4fv(u.u_cropB, p.cropB || [0, 0, 1, 1]);
-    gl.uniform1f(u.u_mirror, p.mirror ? 1 : 0);
-    gl.uniform1f(u.u_mirrorB, p.mirrorB ? 1 : 0);
-    gl.uniform1f(u.u_double, p.double ? 1 : 0);
-    gl.uniform1f(u.u_ghost, p.ghost ?? 1);
-    gl.uniform1f(u.u_lens, LENS_CODE[p.lens] ?? 0);
-    gl.uniform2f(u.u_res, w, h);
-    gl.uniform1f(u.u_seed, p.seed || 0.5);
-    gl.uniform1f(u.u_exposure, p.exposure);
-    gl.uniform1f(u.u_contrast, p.contrast);
-    gl.uniform1f(u.u_saturation, p.saturation);
-    gl.uniform1f(u.u_temp, p.temp);
-    gl.uniform1f(u.u_tint, p.tint);
-    gl.uniform1f(u.u_fade, p.fade);
-    gl.uniform1f(u.u_sepia, p.sepia);
-    gl.uniform1f(u.u_mono, p.mono);
-    gl.uniform1f(u.u_grain, p.grain);
-    gl.uniform1f(u.u_vignette, p.vignette);
-    gl.uniform1f(u.u_split, p.split);
-    gl.uniform3fv(u.u_shadowCol, p.shadow);
-    gl.uniform3fv(u.u_highCol, p.highlight);
-    gl.uniform1f(u.u_partialHue, p.partialHue || 0);
-    gl.uniform1f(u.u_flash, p.flash || 0);
-    gl.uniform3fv(u.u_gel, p.gel || [1, 1, 1]);
-    gl.uniform1f(u.u_leak, p.leak || 0);
+    if (u.u_cropB) gl.uniform4fv(u.u_cropB, p.cropB || [0, 0, 1, 1]);
+    f1('u_mirror', p.mirror ? 1 : 0);
+    f1('u_mirrorB', p.mirrorB ? 1 : 0);
+    f1('u_two', p.two || 0);
+    f1('u_hasB', p.hasB ? 1 : 0);
+    f1('u_ghost', p.ghost ?? 1);
+    f1('u_lens', LENS_CODE[p.lens] ?? 0);
+    f1('u_deg', p.deg ?? 0.75);
+    if (u.u_res) gl.uniform2f(u.u_res, w, h);
+    f1('u_seed', p.seed || 0.5);
+    f1('u_exposure', p.exposure);
+    f1('u_contrast', p.contrast);
+    f1('u_saturation', p.saturation);
+    f1('u_temp', p.temp);
+    f1('u_tint', p.tint);
+    f1('u_fade', p.fade);
+    f1('u_sepia', p.sepia);
+    f1('u_mono', p.mono);
+    f1('u_grain', p.grain);
+    f1('u_vignette', p.vignette);
+    f1('u_split', p.split);
+    f1('u_canvas', p.canvas || 0);
+    if (u.u_shadowCol) gl.uniform3fv(u.u_shadowCol, p.shadow);
+    if (u.u_highCol) gl.uniform3fv(u.u_highCol, p.highlight);
+    f1('u_partialHue', p.partialHue || 0);
+    f1('u_flash', p.flash || 0);
+    if (u.u_gel) gl.uniform3fv(u.u_gel, p.gel || [1, 1, 1]);
+    f1('u_leak', p.leak || 0);
   }
 
-  // Draw to the visible canvas.
   draw(p) {
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);

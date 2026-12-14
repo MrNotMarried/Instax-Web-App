@@ -81,7 +81,7 @@ export class ClipRecorder {
  * recording the result in real time. Call it from a tap so the clip can play with sound.
  * @returns {Promise<{blob: Blob, mime: string}>}
  */
-export function renderVideoPrint({ clipUrl, overlay, rect, onProgress }) {
+export function renderVideoPrint({ clipUrl, overlay, rect, onProgress, filter }) {
   const W = even(overlay.width), H = even(overlay.height);
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
@@ -121,7 +121,14 @@ export function renderVideoPrint({ clipUrl, overlay, rect, onProgress }) {
       // The overlay's frame covers everything outside the rounded window.
       ctx.fillStyle = '#000';
       ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-      if (v.readyState >= 2) ctx.drawImage(v, rect.x, rect.y, rect.w, rect.h);
+      if (v.readyState >= 2 && v.videoWidth) {
+        const sa = v.videoWidth / v.videoHeight, ra = rect.w / rect.h;
+        let cw = v.videoWidth, ch = v.videoHeight;
+        if (sa > ra) cw = ch * ra; else ch = cw / ra;
+        if (filter) ctx.filter = filter;
+        ctx.drawImage(v, (v.videoWidth - cw) / 2, (v.videoHeight - ch) / 2, cw, ch, rect.x, rect.y, rect.w, rect.h);
+        ctx.filter = 'none';
+      }
       ctx.drawImage(overlay, 0, 0, W, H);
       const d = isFinite(v.duration) && v.duration > 0 ? v.duration : 8;
       onProgress && onProgress(Math.min(1, v.currentTime / d));

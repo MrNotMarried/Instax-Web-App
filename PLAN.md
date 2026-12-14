@@ -111,3 +111,25 @@ icons/                  App icons (SVG source + PNG renders)
 7. Settings, themes and film-pack counter.
 8. Test in headless Chromium with a fake camera; check layout at phone size; commit.
 9. Deploy to an HTTPS static host (GitHub Pages or Netlify).
+
+## 6. Hybrid-camera redesign (v3)
+
+The UI is rebuilt as the back of a retro rangefinder-style hybrid instant camera.
+
+| Part | Design |
+|---|---|
+| Body | Brushed satin-silver plates (`#D6D8DC`, linear metallic sheen and brushed lines) framing a pebbled leatherette grip (`#18181B`, layered SVG `feTurbulence` grain). The grip colour is selectable |
+| Screen | Recessed 3.5:4 LCD in a glossy black bezel (`#0D0D0F`). It shows white/amber OSD text (`LENS: …`, `FILM: …`, `DEGREE: …%`, the remaining-shots counter) and touch readouts for flash, timer, format, photo/video and flip |
+| Dials | Knurled aluminium wheels (conic knurl, brushed face, fixed sheen) with a red `#E63946` index tick. Drag to turn with a click at each detent; tap for a list; wheel and arrow keys also work. The lens dial has an outer **degree ring** (amber arc, 0–100 %) |
+| Buttons | MENU/OK, ↶ **C** (reset both dials to Normal), ▶ album, + import, a knurled brightness thumbwheel and a chrome shutter |
+| Print lever | Each shot is saved, reviewed on the LCD, and printed when the silver lever is pulled. The lever swings 45°. Auto-print is optional |
+| Layout | Portrait: vertical camera back, dials and shutter on the bottom plate under the thumbs. Landscape: rangefinder layout with the screen left and the dial/shutter cluster right |
+
+Effects:
+
+- Lens dial: 15 effects (the union of both hybrid-camera lens sets) plus 8 extras. Every effect scales with the degree (`u_deg` in the shader). Double Exposure and Half-Frame are two-shot lenses (`u_two`).
+- Film dial: 10 colour profiles (Normal, Vivid, Pale, Canvas, Monochrome, Sepia, Yellow, Red, Blue, Retro) plus 9 extras.
+- 6 film styles change the print layout: Normal, Cinematic, Date Stamp, Collodion, Contact Sheet and Film Strip. They also apply to video prints.
+- The date imprint is a seven-segment LCD in 4 formats; the Date Stamp style uses a typewriter border date.
+
+Upgrades from v2 migrate stored settings (`natural` → `normal`, `standard` → `normal`, the double-exposure mode → the double-exposure lens).
