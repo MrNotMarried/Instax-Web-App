@@ -1,7 +1,7 @@
 // Composes the final instant print: frame, photo, date imprint and handwritten caption.
 import { FORMATS, PX_PER_MM, DEFAULT_STAMP_FORMAT } from './presets.js';
 
-const CAPTION_FONT = '"Personal Caption", "Pocket Marker", "Caveat", "Bradley Hand", "Segoe Print", "Marker Felt", "Comic Sans MS", cursive';
+const CAPTION_FONT = '"Personal Caption", "Pocket Ink 54", "Caveat", "Bradley Hand", "Segoe Print", "Marker Felt", "Comic Sans MS", cursive';
 
 function rng(seed) {
   let a = seed >>> 0;
@@ -466,7 +466,7 @@ export function ensureFonts() {
   if (!fontReady) {
     fontReady = (document.fonts && document.fonts.load)
       ? Promise.allSettled([
-          document.fonts.load('400 40px "Pocket Marker"'),
+          document.fonts.load('400 40px "Pocket Ink 54"'),
           restoreCaptionFont(),
           document.fonts.load('600 40px "Caveat"'),
         ])
