@@ -263,6 +263,27 @@
     </div>
   </section>
 
+  <dialog id="installIntro" aria-labelledby="installTitle" aria-describedby="installSummary">
+    <form method="dialog">
+      <button class="install-close" aria-label="Close install guide"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+      <img src="icons/apple-touch-icon.png" alt="" width="64" height="64">
+      <h2 id="installTitle" tabindex="-1" autofocus>Save Pocket Instant</h2>
+      <p id="installSummary">Open the camera from your Home Screen and take photos offline.</p>
+      <ol id="iosSteps" hidden>
+        <li>In Safari, tap <strong>Share</strong> <svg aria-hidden="true"><use href="#i-share"/></svg></li>
+        <li>Choose <strong>Add to Home Screen</strong>.</li>
+        <li>Turn on <strong>Open as Web App</strong> if shown, then tap <strong>Add</strong>.</li>
+      </ol>
+      <ol id="androidSteps" hidden>
+        <li>In Chrome, tap the <strong>⋮</strong> menu.</li>
+        <li>Choose <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li>
+        <li>Tap <strong>Install</strong> or <strong>Add</strong> to confirm.</li>
+      </ol>
+      <button class="btn primary wide" type="button" id="installNow" hidden>Install app</button>
+      <button class="btn wide" id="continueBrowser">Continue in browser</button>
+    </form>
+  </dialog>
+
   <!-- Film pack empty -->
   <section id="packView" class="overlay pack-view" hidden>
     <div class="pack-card">
@@ -285,7 +306,7 @@
       if (worker && window.isSecureContext) {
         try {
           const previous = worker.controller;
-          if (previous && (await caches.keys()).some(key => /^pocket-instant-v[1-9]$/.test(key))) {
+          if (previous && (await caches.keys()).some(key => /^pocket-instant-v(?:[1-9]|10)$/.test(key))) {
             worker.addEventListener('controllerchange', () => location.reload(), { once: true });
             if (worker.controller !== previous) return location.reload();
             const registration = await worker.register('sw.js');

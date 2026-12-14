@@ -16,6 +16,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const mod = (a, n) => ((a % n) + n) % n;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isAndroid = /Android/i.test(navigator.userAgent);
 const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const has = (list, id) => list.some((x) => x.id === id);
 
@@ -1681,10 +1682,7 @@ function syncSettings() {
   $('setSound').checked = state.sound;
   $('setHaptic').checked = state.haptic;
   updateStorageInfo();
-  const help = $('installHelp');
-  if (isStandalone()) help.textContent = 'Installed ✓ You\'re running Pocket Instant as an app.';
-  else if (isIOS) help.innerHTML = 'On iPhone/iPad: open this page in <b>Safari</b>, tap the <b>Share</b> button, then <b>Add to Home Screen</b>.';
-  else help.innerHTML = 'On Android: tap <b>Install app</b> above, or open the browser menu (⋮) and choose <b>Install app</b> / <b>Add to Home screen</b>. On desktop, use the install icon in the address bar.';
+  syncInstallUI();
 }
 function openSettings() {
   hideReview();
@@ -1703,13 +1701,59 @@ function setFormat(id) {
 }
 
 // ---------------- Install prompt ----------------
+const installIntro = $('installIntro');
 let deferredInstall = null;
+let installed = isStandalone();
+
+function syncInstallUI() {
+  const canPrompt = !installed && !!deferredInstall;
+  $('btnInstall').hidden = $('installNow').hidden = !canPrompt;
+  $('iosSteps').hidden = !isIOS || canPrompt;
+  $('androidSteps').hidden = !isAndroid || canPrompt;
+  const help = $('installHelp');
+  if (installed) help.textContent = 'Pocket Instant is installed.';
+  else if (isIOS) help.textContent = 'In Safari, tap Share → Add to Home Screen. Turn on Open as Web App if shown, then tap Add.';
+  else if (isAndroid) help.textContent = 'In Chrome, open the ⋮ menu and choose Add to Home screen or Install app.';
+  else help.textContent = 'Use the install icon in your browser’s address bar if available.';
+}
+
+function showInstallIntro() {
+  if (installed || state.installIntroSeen || !(isIOS || isAndroid) || !installIntro.showModal) return;
+  syncInstallUI();
+  installIntro.showModal();
+  state.installIntroSeen = true;
+  save();
+}
+
+async function installApp() {
+  if (!deferredInstall) return;
+  const prompt = deferredInstall;
+  deferredInstall = null;
+  try {
+    await prompt.prompt();
+    if (installIntro.open) installIntro.close();
+  } catch {
+    // Keep the manual Home Screen steps available if the browser refuses.
+    if (!installIntro.open) toast('Use the install instructions in Settings');
+  }
+  syncInstallUI();
+}
+
+// Chrome can offer installation after the first screen is already visible.
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   deferredInstall = e;
-  $('btnInstall').hidden = false;
+  syncInstallUI();
 });
-window.addEventListener('appinstalled', () => { $('btnInstall').hidden = true; toast('Installed! Find Pocket Instant on your home screen'); });
+window.addEventListener('appinstalled', () => {
+  installed = true;
+  deferredInstall = null;
+  state.installIntroSeen = true;
+  save();
+  if (installIntro.open) installIntro.close();
+  syncInstallUI();
+  toast('Installed! Find Pocket Instant on your home screen');
+});
 
 // ---------------- Events ----------------
 function bindEvents() {
@@ -1750,13 +1794,8 @@ function bindEvents() {
 
   $('btnSettings').addEventListener('click', openSettings);
   $('btnSettingsBack').addEventListener('click', closeTopOverlay);
-  $('btnInstall').addEventListener('click', async () => {
-    if (!deferredInstall) return;
-    deferredInstall.prompt();
-    await deferredInstall.userChoice.catch(() => {});
-    deferredInstall = null;
-    $('btnInstall').hidden = true;
-  });
+  $('btnInstall').addEventListener('click', installApp);
+  $('installNow').addEventListener('click', installApp);
 
   // Back buttons.
   $('btnMenu').addEventListener('click', () => { unlockAudio(); playClick(); openMenu(); });
@@ -1909,7 +1948,7 @@ function bindEvents() {
 
   // Keyboard (desktop): space/enter = shutter, P = print lever, C = reset dials, M = menu.
   window.addEventListener('keydown', (e) => {
-    if (overlayStack.length || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    if (installIntro.open || overlayStack.length || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
     if (e.target.classList && (e.target.classList.contains('dial') || e.target.classList.contains('thumbwheel'))) return;
     if (e.code === 'Space' || e.code === 'Enter') {
       if (e.target.tagName === 'BUTTON') return;
@@ -2010,7 +2049,10 @@ async function boot() {
   }
   requestAnimationFrame(loop);
   setInterval(updateFinderStamp, 15000);
-  if (isStandalone()) requestPersistence();
+  if (installed) {
+    if (!state.installIntroSeen) { state.installIntroSeen = true; save(); }
+    requestPersistence();
+  } else showInstallIntro();
   // Never block the first visit on a device permission prompt.
   let granted = false;
   try { granted = (await navigator.permissions.query({ name: 'camera' })).state === 'granted'; } catch {}

@@ -709,6 +709,41 @@ body[data-theme="charcoal"] .set-group.list { background: rgba(255,255,255,.06);
 .install-help { font-size: 14px; line-height: 1.5; color: var(--ink-soft); margin: 10px 0 0; }
 .fine { font-size: 12px; color: var(--ink-soft); text-align: center; line-height: 1.5; margin-top: 26px; }
 
+/* First mobile visit */
+#installIntro {
+  width: min(358px, calc(100% - 32px)); max-height: calc(100% - 32px);
+  max-height: calc(100dvh - var(--safe-t) - var(--safe-b) - 32px);
+  margin: auto; padding: 0; border: 0; border-radius: 24px;
+  color: var(--ink); background: var(--body-3); box-shadow: 0 18px 60px #0006;
+  overscroll-behavior: contain;
+}
+#installIntro::backdrop { background: #10101199; -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+#installIntro form { padding: 24px 20px 20px; text-align: center; }
+#installIntro img { display: block; margin: 0 auto; border-radius: 15px; box-shadow: 0 2px 6px #0002; }
+.install-close { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; color: var(--ink-soft); }
+#installTitle { outline: none; margin: 14px 0 6px; font-size: 23px; letter-spacing: -.6px; }
+#installSummary { margin: 0 auto 18px; max-width: 290px; text-wrap: balance; color: #595855; font-size: 15px; line-height: 1.4; }
+#installIntro ol {
+  list-style: none; margin: 0 0 18px; padding: 12px;
+  border-radius: 14px; background: #fff; text-align: left;
+}
+#installIntro li { position: relative; padding-left: 32px; font-size: 14px; line-height: 1.5; }
+#installIntro li + li { margin-top: 12px; }
+#installIntro li::before {
+  content: counter(list-item); position: absolute; top: 0; left: 0;
+  width: 22px; text-align: center; font: 700 12px/22px var(--mono);
+  background: var(--body-3); border-radius: 50%;
+}
+#installIntro li svg { vertical-align: -4px; color: var(--accent); }
+#installNow[hidden] + #continueBrowser { background: var(--ink); color: #fff; }
+#installNow:not([hidden]) + #continueBrowser { margin-top: 4px; }
+@media (max-height: 490px) {
+  #installIntro form { padding: 14px 18px; }
+  #installIntro img { display: none; }
+  #installTitle { padding: 0 26px; margin-top: 2px; font-size: 19px; }
+  #installSummary, #installIntro ol { margin-bottom: 10px; }
+}
+
 /* ---------- Film pack ---------- */
 .pack-view { background: rgba(10,10,12,.7); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); justify-content: center; align-items: center; padding: 20px; }
 .pack-card { background: var(--body-3); color: var(--ink); border-radius: 22px; padding: 22px; width: min(340px, 100%); text-align: center; display: grid; gap: 10px; }
