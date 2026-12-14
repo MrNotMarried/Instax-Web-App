@@ -726,18 +726,59 @@ function layoutPrint() {
   const g = geometry(rec.format, 1);
   const stage = $('printStage');
   const availW = Math.min(window.innerWidth, stage.clientWidth || window.innerWidth) - 48;
-  const availH = Math.max(80, stage.clientHeight - 66);
+  const availH = Math.max(80, stage.clientHeight - 86);
   let w = availW, h = w * g.H / g.W;
   if (h > availH) { h = availH; w = h * g.W / g.H; }
   const el = $('printEl');
   $('slot').style.width = Math.round(w) + 20 + 'px';
   el.style.width = Math.round(w) + 'px';
   el.style.height = Math.round(h) + 'px';
+  positionCaptionTab(rec, g, w, h);
   placeAt($('developPhoto'), g.frac);
   placeAt($('developVeil'), g.frac);
   const v = $('printVideo');
   placeAt(v, photoWindowFrac(rec.format, rec.style || 'normal'));
   v.style.filter = rec.style === 'collodion' ? COLLODION_CSS : '';
+}
+
+// Leave a written caption or border date unobstructed. On small prints the
+// button also uses the row below the paper to keep a full-size touch target.
+function positionCaptionTab(rec, g, w, h) {
+  const tab = $('captionTab');
+  const stamp = stampOf(rec);
+  const dated = rec.style === 'datestamp' || (stamp.mode !== 'off' && stamp.pos === 'border');
+  const written = !!rec.caption?.trim();
+  const borderHeight = h * g.bottom.h / g.H;
+  const onPaper = !dated && !written && borderHeight >= 48 && w >= (rec.type === 'video' ? 232 : 152);
+  const parent = onPaper ? $('printEl') : $('printStatus');
+  if (tab.parentElement !== parent) parent.prepend(tab);
+  tab.querySelector('span').textContent = written ? 'Edit caption' : 'Add caption';
+  tab.style.bottom = (borderHeight - 44) / 2 + 'px';
+}
+
+function fitCaptionKeyboard() {
+  const viewport = window.visualViewport;
+  const view = $('printView');
+  if ($('captionRow').hidden && !view.classList.contains('caption-keyboard')) return;
+  const raised = !$('captionRow').hidden && viewport && window.innerHeight - viewport.height > 100;
+  view.classList.toggle('caption-keyboard', !!raised);
+  if (!raised) return;
+  view.style.setProperty('--keyboard-top', viewport.offsetTop + 'px');
+  view.style.setProperty('--keyboard-height', viewport.height + 'px');
+}
+
+function editCaption(editing) {
+  if (editing) finishDevelop();
+  $('captionTab').hidden = editing;
+  $('printStatus').hidden = editing;
+  $('captionRow').hidden = !editing;
+  const input = $('captionInput');
+  if (editing) input.focus({ preventScroll: true });
+  else {
+    input.blur();
+    layoutPrint();
+  }
+  fitCaptionKeyboard();
 }
 
 function markActive(container, id) {
@@ -775,8 +816,7 @@ function buildPrintStrips() {
         item.setAttribute('aria-pressed', String(item === button));
         panel.hidden = item !== button;
       }
-      layoutPrint();
-      if (!$('captionRow').hidden) $('captionInput').focus();
+      editCaption(false);
     });
   }
   const ss = $('styleStrip');
@@ -909,6 +949,8 @@ function playPrintVideo() {
 
 function onPrintClosed() {
   finishDevelop(true);
+  $('captionRow').hidden = true;
+  fitCaptionKeyboard();
   const v = $('printVideo');
   v.pause(); v.removeAttribute('src'); v.load(); v.hidden = true;
   $('printOverlay').hidden = true;
@@ -1997,14 +2039,35 @@ function bindEvents() {
   sh.addEventListener('contextmenu', (e) => e.preventDefault());
 
   // Print view.
-  $('printEl').addEventListener('click', () => { if (developState) finishDevelop(); });
+  window.visualViewport?.addEventListener('resize', fitCaptionKeyboard);
+  window.visualViewport?.addEventListener('scroll', fitCaptionKeyboard);
+  $('captionTab').addEventListener('click', e => {
+    e.stopPropagation();
+    editCaption(true);
+  });
+  $('captionDone').addEventListener('click', () => editCaption(false));
+  $('printEl').addEventListener('click', e => {
+    if (!current) return;
+    if (developState) { finishDevelop(); return; }
+    const g = geometry(current.rec.format, 1);
+    const paper = $('printEl').getBoundingClientRect();
+    const y = (e.clientY - paper.top) / paper.height;
+    // Cinematic captions sit in the lower letterbox bar.
+    const start = g.bottom.y - (current.rec.style === 'cinematic' ? 10 : 0);
+    if (y >= start / g.H) editCaption(true);
+  });
   $('captionInput').addEventListener('input', (e) => {
     if (!current) return;
     current.rec.caption = e.target.value;
-    finishDevelop();
     rerenderPrint();
   });
-  $('captionInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
+  $('captionInput').addEventListener('keydown', e => {
+    if (e.isComposing || !['Enter', 'Escape'].includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    editCaption(false);
+    $('captionTab').focus({ preventScroll: true });
+  });
   const fillSel = (el, list, label = (o) => o.name) => {
     el.innerHTML = '';
     for (const o of list) el.appendChild(new Option(label(o), o.id));
@@ -2020,7 +2083,7 @@ function bindEvents() {
     rec.stamp = $('stampSel').value;
     rec.stampPos = $('stampPosSel').value;
     rec.stampFmt = $('stampFmtSel').value;
-    save(); updateUI(); finishDevelop(); rerenderPrint();
+    save(); updateUI(); finishDevelop(); layoutPrint(); rerenderPrint();
   };
   $('stampSel').addEventListener('change', stampChanged('stamp'));
   $('stampPosSel').addEventListener('change', stampChanged('stampPos'));

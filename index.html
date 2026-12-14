@@ -192,23 +192,27 @@
         <div class="gloss"></div>
         <button class="print-sound" id="btnPrintSound" aria-label="Sound on/off" hidden><svg><use href="#i-muted"/></svg></button>
       </div>
-      <div class="develop-status">
+      <div class="develop-status" id="printStatus">
+        <button id="captionTab" aria-controls="captionRow">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15-1 6 6-1L21 8l-5-5L4 15Zm9-9 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Add caption</span>
+        </button>
         <span id="developHint"></span>
         <button id="skipDevelop" hidden>Skip</button>
+      </div>
+      <div id="captionRow" class="caption-row" hidden>
+        <input id="captionInput" aria-label="Print caption" type="text" maxlength="40" placeholder="Write a caption…" autocomplete="off" enterkeyhint="done">
+        <button id="captionDone" aria-label="Finish caption"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       </div>
     </div>
     <div class="print-tools">
       <div class="edit-modes" aria-label="Edit print" role="group">
         <button aria-controls="frameStrip" aria-pressed="true">Frame</button>
         <button aria-controls="styleStrip" aria-pressed="false">Style</button>
-        <button aria-controls="captionRow" aria-pressed="false">Caption</button>
         <button aria-controls="stampRow" aria-pressed="false">Date</button>
       </div>
       <div hidden class="strip style-strip" id="styleStrip" aria-label="Film style"></div>
       <div class="strip frame-strip" id="frameStrip" aria-label="Frame"></div>
-      <div id="captionRow" class="caption-row" hidden>
-        <input id="captionInput" aria-label="Print caption" type="text" maxlength="40" placeholder="Write a caption…" autocomplete="off">
-      </div>
       <div id="stampRow" class="stamp-row" hidden>
         <label class="sel"><select id="stampSel" aria-label="Date and time imprint"></select></label>
         <label class="sel"><select id="stampPosSel" aria-label="Imprint position"></select></label>
@@ -345,7 +349,7 @@
       if (worker && window.isSecureContext) {
         try {
           const previous = worker.controller;
-          if (previous && (await caches.keys()).some(key => /^pocket-instant-v(?:[1-9]|1[0-6])$/.test(key))) {
+          if (previous && (await caches.keys()).some(key => /^pocket-instant-v(?:[1-9]|1[0-7])$/.test(key))) {
             worker.addEventListener('controllerchange', () => location.reload(), { once: true });
             if (worker.controller !== previous) return location.reload();
             const registration = await worker.register('sw.js');
