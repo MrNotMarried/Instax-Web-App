@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Pocket Instant</title>
+  <meta name="description" content="A hybrid instant camera in your pocket: lens and film dials with degree control, framed prints that develop before your eyes, and 8-second video prints.">
+  <meta name="theme-color" content="#e8e5de">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Instant">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body data-theme="black">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-gear" viewBox="0 0 24 24"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.7-1L15 3.4h-4l-.4 2.6a7 7 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7 7 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L4.5 11.5 9 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 11.5h9.5a5 5 0 0 1 0 10H11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+    </defs>
+  </svg>
+
+  <div id="app" class="camera">
+    <!-- Top plate -->
+    <header class="plate top-plate">
+      <div class="engrave"><i></i>Pocket Instant</div>
+      <button class="chrome-btn" id="btnSettings" aria-label="Settings"><svg><use href="#i-gear"/></svg></button>
+        <button class="lever" id="btnLever" aria-label="Print lever: print the last shot">
+          <span class="lever-pivot"></span>
+          <span class="lever-arm"></span>
+          <span class="lever-label">PRINT</span>
+        </button>
+    </header>
+
+    <section class="leather">
+        <div class="screen-area" id="screenArea">
+          <div class="bezel" id="bezel">
+            <div class="lcd" id="lcd">
+              <div class="finder" id="finder">
+                <canvas id="view"></canvas>
+                <svg class="focus-frame" viewBox="0 0 80 60" aria-hidden="true"><path d="M1 15V1h14m50 0h14v14m0 30v14H65m-50 0H1V45"/></svg>
+                <canvas id="review" class="review" hidden></canvas>
+                <div class="grid-overlay" id="gridOverlay" hidden></div>
+                <div class="finder-stamp" id="finderStamp" hidden></div>
+              </div>
+
+              <!-- On-screen display -->
+              <div class="hud hud-top">
+                <button class="hud-btn" id="btnFlash" aria-label="Flash"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 10-13h-8z" fill="currentColor"/></svg><b id="flashLabel"></b></button>
+                <button class="hud-btn" id="btnTimer" aria-label="Self-timer"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8.5"/><path d="M10 1h4m5 5 2-2m-9 9V8"/></svg><b id="timerLabel"></b></button>
+                <button class="hud-btn" id="btnFormat" aria-label="Film format"><i class="fmt-glyph" id="fmtGlyph"></i><b id="formatLabel">MINI</b></button>
+                <button class="hud-btn" id="btnCapture" title="Switch photo or video" aria-label="Switch photo or video"><svg viewBox="0 0 24 24"><path d="M2 7h5l2-3h6l2 3h5v13H2z"/><circle cx="12" cy="13" r="4"/></svg><b id="captureLabel"></b></button>
+                <button class="hud-btn" id="btnFlip" aria-label="Switch camera"><svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 0 1 16-4l2 3m-5 0h5V4M21 14a9 9 0 0 1-16 4l-2-3m5 0H3v5"/></svg></button>
+              </div>
+              <div class="hud-badges" id="badges"></div>
+              <div class="rec-badge" id="recBadge" hidden><i></i>REC <span id="recTime">0:00</span>/0:08</div>
+              <button class="review-tag" id="reviewTag" hidden>Print this shot →</button>
+              <div class="countdown" id="countdown" hidden></div>
+              <div class="bulb-meter" id="bulbMeter" hidden><span></span></div>
+              <div class="hud hud-bottom" id="hudBottom">
+                <span id="sourceLabel"></span>
+                <button id="useCamera" hidden>Use camera</button>
+                <span id="hudDeg" class="amber"></span>
+                <span class="hud-shots" id="hudShots" title="Remaining shots"></span>
+              </div>
+              <div class="finder-msg" id="finderMsg" hidden>
+                <div class="finder-msg-card">
+                  <p id="finderMsgText">Allow camera access to start shooting.</p>
+                  <button class="btn primary" id="btnEnableCam">Enable camera</button>
+                  <button class="btn ghost" id="btnImportAlt">Print a photo from your library</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      <div class="controls">
+        <section id="effects" hidden aria-label="Effect selection" role="dialog">
+          <div id="effectScrim"></div>
+          <div class="effect-panel">
+            <header>
+              <span id="effectKind"></span>
+              <strong id="effectName" aria-live="polite"></strong>
+              <button id="effectDone">Done</button>
+            </header>
+            <div class="effect-row">
+              <button id="effectPrev" aria-label="Previous effect"><svg><use href="#i-back"/></svg></button>
+              <div id="effectStrip" role="group" aria-label="Effects"></div>
+              <button id="effectNext" aria-label="Next effect"><svg><use href="#i-back"/></svg></button>
+            </div>
+            <div id="effectDegree"></div>
+          </div>
+        </section>
+        <div class="dial-unit lens-unit">
+          <div class="dial-wrap">
+            <div class="dial lens-dial" id="lensDial" tabindex="0" role="slider" aria-label="Lens effect dial. Outer ring: degree">
+              <div class="degree-ring" id="degreeRing"><i class="deg-arc" id="degArc"></i></div>
+              <div class="knob" id="lensKnob"><div class="marks"></div><i class="cap"></i></div>
+              <span class="tick"></span>
+            </div>
+          </div>
+          <div class="dial-label"><b>LENS</b> <span id="lensName">Normal</span></div>
+        </div>
+        <div class="shutter-unit">
+          <button class="shutter" id="btnShutter" aria-label="Take photo"><svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47"/></svg><span></span></button>
+          <div class="dial-label"><b>SHUTTER</b></div>
+        </div>
+        <div class="dial-unit film-unit">
+          <div class="dial-wrap">
+            <div class="dial film-dial" id="filmDial" tabindex="0" role="slider" aria-label="Film effect dial">
+              <div class="knob" id="filmKnob"><div class="marks"></div><i class="cap"></i></div>
+              <span class="tick"></span>
+            </div>
+          </div>
+          <div class="dial-label"><b>FILM</b> <span id="filmName">Normal</span></div>
+        </div>
+        <div class="wheel-unit">
+          <div class="thumbwheel" id="thumbwheel" role="slider" aria-label="Brightness" aria-valuemin="-2" aria-valuemax="2" aria-valuenow="0" tabindex="0"></div>
+          <div class="edge-label">±<span id="expLabel">0</span></div>
+        </div>
+        <div class="btn-unit reset-unit"><button class="round-btn" id="btnReset" aria-label="Reset both dials to Normal"><svg><use href="#i-undo"/></svg></button><small>RESET</small></div>
+        <div class="back-buttons">
+          <button class="menu-ok" id="btnMenu" aria-label="Menu"><span>MENU</span><span>OK</span></button>
+          <div class="btn-unit"><button class="round-btn" id="btnAlbum" aria-label="Album"><svg><use href="#i-play"/></svg><span class="album-count" id="albumCount" hidden></span></button><small>ALBUM</small></div>
+          <div class="btn-unit"><button class="round-btn" id="btnImport" aria-label="Print a photo from your library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M3 12h18"/></svg></button><small>IMPORT</small></div>
+        </div>
+      </div>
+    </section>
+    <footer class="plate bottom-plate" aria-hidden="true">
+      <span class="screw"></span><span>HYBRID INSTANT CAMERA</span><span class="screw"></span>
+    </footer>
+  </div>
+
+  <video id="video" playsinline muted autoplay></video>
+  <div id="flashOverlay" class="flash-overlay"></div>
+
+  <!-- Camera menu -->
+  <section id="sheet" class="overlay sheet" hidden>
+    <div class="sheet-scrim" id="sheetScrim"></div>
+    <div class="sheet-card" role="dialog" aria-labelledby="sheetTitle">
+      <header class="sheet-bar">
+        <h3 id="sheetTitle">Menu</h3>
+        <button class="icon-btn" id="btnSheetClose" aria-label="Close"><svg><use href="#i-close"/></svg></button>
+      </header>
+      <div class="sheet-body" id="sheetBody"></div>
+    </div>
+  </section>
+
+  <!-- Print view: eject + develop, frame editing -->
+  <section id="printView" class="overlay print-view" hidden>
+    <div class="slot" id="slot"></div>
+    <div class="print-stage" id="printStage">
+      <div class="print" id="printEl">
+        <img id="printImg" alt="Your instant print">
+        <video id="printVideo" class="print-video" playsinline muted loop hidden></video>
+        <canvas id="printOverlay" class="print-overlay" hidden></canvas>
+        <canvas id="developPhoto" class="develop-photo"></canvas>
+        <div id="developVeil" class="develop-veil"></div>
+        <div class="gloss"></div>
+        <button class="print-sound" id="btnPrintSound" aria-label="Sound on/off" hidden>🔇</button>
+      </div>
+      <p class="develop-hint" id="developHint"></p>
+    </div>
+    <div class="print-tools">
+      <div class="edit-modes" aria-label="Edit print" role="group">
+        <button aria-controls="frameStrip" aria-pressed="true">Frame</button>
+        <button aria-controls="styleStrip" aria-pressed="false">Style</button>
+        <button aria-controls="captionRow" aria-pressed="false">Caption</button>
+        <button aria-controls="stampRow" aria-pressed="false">Date</button>
+      </div>
+      <div hidden class="strip style-strip" id="styleStrip" aria-label="Film style"></div>
+      <div class="strip frame-strip" id="frameStrip" aria-label="Frame"></div>
+      <div id="captionRow" class="caption-row" hidden>
+        <input id="captionInput" aria-label="Print caption" type="text" maxlength="40" placeholder="Write a caption…" autocomplete="off">
+      </div>
+      <div id="stampRow" class="stamp-row" hidden>
+        <label class="sel"><select id="stampSel" aria-label="Date and time imprint"></select></label>
+        <label class="sel"><select id="stampPosSel" aria-label="Imprint position"></select></label>
+        <label class="sel"><select id="stampFmtSel" aria-label="Date format"></select></label>
+      </div>
+      <div class="print-actions">
+        <button class="btn ghost danger" id="btnDelete" hidden><svg><use href="#i-trash"/></svg>Delete</button>
+        <button class="btn ghost" id="btnDownload"><svg><use href="#i-download"/></svg>Save</button>
+        <button class="btn ghost" id="btnShare"><svg><use href="#i-share"/></svg>Share</button>
+        <button class="btn primary" id="btnDone">Done</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Album -->
+  <section id="albumView" class="overlay album-view" hidden>
+    <header class="sheet-head">
+      <button class="icon-btn" id="btnAlbumBack" aria-label="Back"><svg><use href="#i-back"/></svg></button>
+      <h2>Album <small id="albumTotal"></small></h2>
+      <span class="spacer"></span>
+    </header>
+    <div class="album-grid" id="albumGrid"></div>
+    <div class="album-empty" id="albumEmpty" hidden>
+      <div class="big-emoji">🖼️</div>
+      <p>No prints yet. Go take some!</p>
+    </div>
+  </section>
+
+  <!-- Settings -->
+  <section id="settingsView" class="overlay settings-view" hidden>
+    <header class="sheet-head">
+      <button class="icon-btn" id="btnSettingsBack" aria-label="Close settings"><svg><use href="#i-close"/></svg></button>
+      <h2>Settings</h2>
+      <span class="spacer"></span>
+    </header>
+    <div class="settings-body">
+      <div class="set-group">
+        <h3>Grip colour</h3>
+        <div class="theme-row" id="themeRow"></div>
+      </div>
+      <div class="set-group">
+        <h3>Film format</h3>
+        <div class="seg" id="formatSeg"></div>
+      </div>
+      <div class="set-group">
+        <h3>Developing speed</h3>
+        <div class="seg" id="devSeg">
+          <button data-v="instant">Instant</button>
+          <button data-v="quick">Quick · 8s</button>
+          <button data-v="real">Real · 90s</button>
+        </div>
+      </div>
+      <div class="set-group">
+        <h3>Date &amp; time imprint</h3>
+        <div class="seg" id="stampSeg"></div>
+        <div class="seg" id="stampPosSeg"></div>
+        <div class="seg" id="stampFmtSeg"></div>
+      </div>
+      <div class="set-group list">
+        <label class="row"><span>Print right after each shot <small>Off: check it on the screen, then pull the PRINT lever</small></span><input type="checkbox" id="setAutoPrint"></label>
+        <label class="row"><span>Film pack mode <small>10 shots per pack</small></span><input type="checkbox" id="setPack"></label>
+        <label class="row"><span>Record sound with videos <small>Uses the microphone</small></span><input type="checkbox" id="setVideoSound"></label>
+        <label class="row"><span>Mirror selfies</span><input type="checkbox" id="setMirror"></label>
+        <label class="row"><span>Grid lines</span><input type="checkbox" id="setGrid"></label>
+        <label class="row"><span>Sounds</span><input type="checkbox" id="setSound"></label>
+        <label class="row"><span>Vibration</span><input type="checkbox" id="setHaptic"></label>
+      </div>
+      <div class="set-group">
+        <h3>On this device</h3>
+        <p class="install-help" id="storageInfo">Checking storage…</p>
+      </div>
+      <div class="set-group">
+        <h3>Install on your phone</h3>
+        <button class="btn primary wide" id="btnInstall" hidden>Install app</button>
+        <p class="install-help" id="installHelp"></p>
+      </div>
+      <p class="fine">Pocket Instant works fully offline once installed. Your photos and videos are saved only on this device.<br>Caption font: Caveat (SIL Open Font License).</p>
+    </div>
+  </section>
+
+  <!-- Film pack empty -->
+  <section id="packView" class="overlay pack-view" hidden>
+    <div class="pack-card">
+      <div class="pack-art"><div class="cartridge"><span>10</span></div></div>
+      <h2>Out of film!</h2>
+      <p>Load a fresh 10-shot pack to keep shooting.</p>
+      <button class="btn primary wide" id="btnLoadPack">Load new pack</button>
+      <button class="btn ghost wide" id="btnPackCancel">Not now</button>
+    </div>
+  </section>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <input type="file" id="fileInput" accept="image/*" hidden>
+
+  <script type="module">
+    // An older worker can return old scripts alongside this new HTML.
+    // Wait for replacement only when migrating a previously cached camera.
+    async function start() {
+      const worker = navigator.serviceWorker;
+      if (worker && window.isSecureContext) {
+        try {
+          const previous = worker.controller;
+          if (previous && (await caches.keys()).some(key => /^pocket-instant-v[1-8]$/.test(key))) {
+            worker.addEventListener('controllerchange', () => location.reload(), { once: true });
+            if (worker.controller !== previous) return location.reload();
+            const registration = await worker.register('sw.js');
+            await registration.update();
+            return;
+          }
+          worker.register('sw.js').catch(e => console.warn('SW registration failed', e));
+        } catch (e) { console.warn('Offline update unavailable', e); }
+      }
+      await import('./js/main.js');
+    }
+    start();
+  </script>
+</body>
+</html>
