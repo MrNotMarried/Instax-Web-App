@@ -7,9 +7,9 @@
   <meta name="description" content="A hybrid instant camera in your pocket: lens and film dials with degree control, framed prints that develop before your eyes, and 8-second video prints.">
   <meta name="theme-color" content="#e8e5de">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-  <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
-  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" href="icons/instant-32.png" type="image/png" sizes="32x32">
+  <link rel="icon" href="icons/instant-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/instant-180.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -276,7 +276,7 @@
   <dialog id="installIntro" aria-labelledby="installTitle" aria-describedby="installSummary">
     <form method="dialog">
       <button class="install-close" aria-label="Close install guide"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
-      <img src="icons/apple-touch-icon.png" alt="" width="64" height="64">
+      <img src="icons/instant-180.png" alt="" width="64" height="64">
       <h2 id="installTitle" tabindex="-1" autofocus>Save Pocket Instant</h2>
       <p id="installSummary">Open the camera from your Home Screen and take photos offline.</p>
       <ol id="iosSteps" hidden>
@@ -316,7 +316,7 @@
       if (worker && window.isSecureContext) {
         try {
           const previous = worker.controller;
-          if (previous && (await caches.keys()).some(key => /^pocket-instant-v(?:[1-9]|1[0-4])$/.test(key))) {
+          if (previous && (await caches.keys()).some(key => /^pocket-instant-v(?:[1-9]|1[0-5])$/.test(key))) {
             worker.addEventListener('controllerchange', () => location.reload(), { once: true });
             if (worker.controller !== previous) return location.reload();
             const registration = await worker.register('sw.js');

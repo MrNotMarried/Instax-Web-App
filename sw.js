@@ -1,5 +1,5 @@
 // Service worker: cache-first app shell so the camera works offline.
-const VERSION = 'pocket-instant-v15';
+const VERSION = 'pocket-instant-v16';
 const SHELL = [
   './',
   './index.html',
@@ -18,11 +18,11 @@ const SHELL = [
   './fonts/OFL.txt',
   './fonts/caveat-latin.woff2',
   './fonts/caveat-latin-ext.woff2',
-  './icons/icon.svg',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/icon-maskable-512.png',
-  './icons/apple-touch-icon.png',
+  './icons/instant-32.png',
+  './icons/instant-192.png',
+  './icons/instant-512.png',
+  './icons/instant-maskable-512.png',
+  './icons/instant-180.png',
 ];
 
 self.addEventListener('install', (e) => {
