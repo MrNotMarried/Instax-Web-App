@@ -682,6 +682,7 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 
 .develop-status {
   color: var(--ink-soft); text-transform: uppercase; font: 700 11px/1 var(--mono); letter-spacing: .1em;
 }
+#developHint:empty, #reviewStatus:empty { display: none; }
 .developing .develop-status { color: var(--amber); }
 #skipDevelop { height: 40px; padding: 0 12px; color: white; font: 700 13px var(--font); pointer-events: auto; }
 #skipDevelop::after { content: ' ›'; }
@@ -714,14 +715,6 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 
   display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; align-items: center;
   grid-template-rows: auto minmax(66px,auto) auto;
 }
-.edit-modes {
-  display: flex; border-bottom: 1px solid #ffffff26;
-}
-.edit-modes button {
-  flex: 1; height: 40px; font: 600 14px var(--font); color: #ffffffa8;
-  border-bottom: 2px solid transparent;
-}
-.edit-modes button[aria-pressed=true] { color: var(--amber); border-bottom-color: var(--amber); }
 .frame-strip {
   display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 6px; scrollbar-width: none;
 }
@@ -897,33 +890,13 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 
 }
 
 /* Date/time pickers in the print view. */
-.stamp-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
-.sel {
-  min-width: 0; display: flex; align-items: center; gap: 2px; height: 44px; padding: 0 7px; border-radius: 12px;
-  background: rgba(255,255,255,.1); font-size: 14px;
-}
-.sel select {
-  flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; color: #fff;
-  font: 600 13px var(--font); -webkit-appearance: none; appearance: none;
-}
-.sel select option { color: #111; }
-.sel::after { content: '▾'; opacity: .6; font-size: 12px; }
 .print-actions .btn[disabled], .print-tools > [inert], #captionTab:disabled { opacity: .5; }
 
-/* Print view: film style chips. */
+/* Print frame carousel */
 .strip { display: flex; gap: 12px; overflow-x: auto; padding: 6px; scrollbar-width: none; }
 .strip::-webkit-scrollbar { display: none; }
-.style-sw {
-  flex: none; height: 40px; padding: 0 12px; border-radius: 999px;
-  display: inline-flex; align-items: center; gap: 6px;
-  background: rgba(255,255,255,.1); color: #eee; font: 700 12px var(--font);
-  border: 1.5px solid transparent;
-}
-.style-sw.active { border-color: var(--amber); color: #fff; background: rgba(255,181,71,.16); }
 .print-tools { container-type: inline-size; }
 @container (width < 355px) {
-  .stamp-row { grid-template-columns: 1fr 1fr; }
-  .stamp-row .sel:last-child { grid-column: 1 / -1; }
   .print-actions .danger { font-size: 0; gap: 0; }
 }
 .seg + .seg { margin-top: 8px; }
@@ -932,7 +905,7 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 
   .print-tools { gap: 8px; }
   .print-actions .btn { font-size: 13px; padding: 0 10px; }
   .print-actions .danger { font-size: 0; gap: 0; }
-  .edit-modes button { font-size: 12px; }
+
 }
 
 /* ================= Responsive ================= */
@@ -1184,3 +1157,24 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 
   #zineEdit .zine-actions { gap: 6px; padding-inline: 10px; }
   #zineEdit .zine-actions .btn { font-size: 13px; }
 }
+
+#framePanel { min-width: 0; }
+.collection-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 4px 6px; margin-bottom: 6px; border-bottom: 1px solid #ffffff20;
+  font: 600 14px var(--font);
+}
+#frameCollection {
+  height: 42px; max-width: 78%; border: 1px solid #ffffff26; border-radius: 10px;
+  background: #302e29; color: var(--amber); color-scheme: dark;
+  padding: 0 10px; font: 650 14px var(--font);
+}
+#frameStrip { flex: 1; min-width: 0; padding-inline: 5px; }
+.india-sw {
+  flex: none; display: flex; align-items: center; gap: 9px; height: 52px;
+  border: 1px solid #fff2; border-radius: 9px; padding: 4px 12px 4px 5px;
+  background: var(--chip); text-align: left; font: 650 13px var(--font);
+}
+.india-sw i { width: 50px; height: 30px; border-radius: 5px; background: white center / 200% auto no-repeat; }
+.india-sw small { display: block; color: var(--ink-soft); margin-top: 3px; font: 12px var(--font); }
+.india-sw.active { border-color: var(--amber); color: var(--amber); }

@@ -1,4 +1,5 @@
 // Composes the final instant print: frame, photo, date imprint and handwritten caption.
+import { india, drawIndia, drawNote } from './india.js';
 import { FORMATS, PX_PER_MM, DEFAULT_STAMP_FORMAT } from './presets.js';
 
 const CAPTION_FONT = '"Pocket Print 54", "Caveat", "Bradley Hand", "Segoe Print", "Marker Felt", "Comic Sans MS", cursive';
@@ -289,6 +290,7 @@ export const FRAMES = [
   },
 ];
 
+FRAMES.push(...india);
 export const frameById = (id) => FRAMES.find((f) => f.id === id) || FRAMES[0];
 
 let grainTile = null;
@@ -668,7 +670,8 @@ export async function composePrint(o) {
   const stamp = stampOf(o);
   const frameNo = 1 + ((o.seed || 7) % 36);
 
-  frame.draw(ctx, g.W, g.H, px, rand);
+  if (frame.theme) await drawIndia(ctx, g, frame);
+  else frame.draw(ctx, g.W, g.H, px, rand);
   paperGrain(ctx, g.W, g.H);
   emboss(ctx, g.W, g.H, px);
   podSeam(ctx, g);
@@ -715,6 +718,20 @@ export async function composePrint(o) {
   ctx.shadowBlur = px * 0.55;
   ctx.fillStyle = '#000';
   ctx.fill('evenodd');
+  if (frame.theme) {
+    // The raised paper casts a soft shadow down and right into the opening.
+    // The existing clip confines both passes to the photo or transparent hole.
+    ctx.shadowColor = 'rgba(34, 22, 12, .36)';
+    ctx.shadowOffsetX = px * .36;
+    ctx.shadowOffsetY = px * .52;
+    ctx.shadowBlur = px * 1.12;
+    ctx.fill('evenodd');
+    ctx.shadowColor = 'rgba(38, 23, 12, .25)';
+    ctx.shadowOffsetX = px * .09;
+    ctx.shadowOffsetY = px * .14;
+    ctx.shadowBlur = px * .22;
+    ctx.fill('evenodd');
+  }
   ctx.restore();
 
   if (frame.over) frame.over(ctx, g.W, g.H, px, rng((o.seed || 1234) + 99), g);
@@ -723,6 +740,12 @@ export async function composePrint(o) {
 
   // Border date: "Date Stamp" style uses a bold typewriter date; otherwise a lighter printed one.
   const borderDate = style === 'datestamp' || (stamp.mode !== 'off' && stamp.pos === 'border');
+  if (frame.theme) {
+    const mode = stamp.mode === 'datetime' ? 'datetime' : 'date';
+    const date = borderDate ? formatStamp(when, mode, 'print', stamp.fmt) : '';
+    drawNote(ctx, g, frame, caption, date, personalFont ? '"Personal Caption", ' + CAPTION_FONT : CAPTION_FONT);
+    return cv;
+  }
   if (borderDate) {
     const mode = stamp.mode === 'datetime' ? 'datetime' : 'date';
     const text = formatStamp(when, mode, 'print', stamp.fmt);

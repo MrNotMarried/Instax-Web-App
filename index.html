@@ -206,17 +206,12 @@
       </div>
     </div>
     <div class="print-tools">
-      <div class="edit-modes" aria-label="Edit print" role="group">
-        <button aria-controls="frameStrip" aria-pressed="true">Frame</button>
-        <button aria-controls="styleStrip" aria-pressed="false">Style</button>
-        <button aria-controls="stampRow" aria-pressed="false">Date</button>
-      </div>
-      <div hidden class="strip style-strip" id="styleStrip" aria-label="Film style"></div>
-      <div class="strip frame-strip" id="frameStrip" aria-label="Frame"></div>
-      <div id="stampRow" class="stamp-row" hidden>
-        <label class="sel"><select id="stampSel" aria-label="Date and time imprint"></select></label>
-        <label class="sel"><select id="stampPosSel" aria-label="Imprint position"></select></label>
-        <label class="sel"><select id="stampFmtSel" aria-label="Date format"></select></label>
+      <div id="framePanel">
+        <div class="collection-row">
+          <label for="frameCollection">Frame</label>
+          <select id="frameCollection" aria-label="Frame collection" aria-controls="frameStrip"></select>
+        </div>
+        <div class="strip frame-strip" id="frameStrip" role="group" aria-label="Frames"></div>
       </div>
       <div class="print-actions">
         <button class="btn ghost danger" id="btnDelete" hidden><svg><use href="#i-trash"/></svg>Delete</button>
@@ -444,7 +439,7 @@
         <button class="btn primary wide" id="btnInstall" hidden>Install app</button>
         <p class="install-help" id="installHelp"></p>
       </div>
-      <p class="fine"><strong>Pocket Instant · v25</strong><br>Works offline once installed. Your photos and videos are saved only on this device.<br>Captions use Pocket Print 54, with Caveat (SIL Open Font License) as a fallback.</p>
+      <p class="fine"><strong>Pocket Instant · v26</strong><br>Works offline once installed. Your photos and videos are saved only on this device.<br>Captions use Pocket Print 54, with Caveat (SIL Open Font License) as a fallback.</p>
     </div>
   </section>
 
@@ -491,7 +486,7 @@
       if (worker && window.isSecureContext) {
         try {
           const previous = worker.controller;
-          if (previous && (await caches.keys()).some(key => /^pocket-instant-v(?:[1-9]|1[0-9]|2[0-4])$/.test(key))) {
+          if (previous && (await caches.keys()).some(key => /^pocket-instant-v(?:[1-9]|1[0-9]|2[0-5])$/.test(key))) {
             worker.addEventListener('controllerchange', () => location.reload(), { once: true });
             if (worker.controller !== previous) return location.reload();
             const registration = await worker.register('sw.js');

@@ -548,7 +548,7 @@ function showReview(src) {
   rc.hidden = false;
   $('reviewBar').hidden = false;
   $('lcd').classList.add('reviewing');
-  $('reviewStatus').textContent = pending.rec.id != null ? 'In album' : 'Unsaved';
+  $('reviewStatus').textContent = pending.rec.id != null ? '' : 'Unsaved';
   updateFinderStamp();
   clearTimeout(showReview._t);
   showReview._t = setTimeout(hideReview, 6000);
@@ -780,7 +780,7 @@ function positionCaptionTab(rec, g, w, h) {
   const dated = rec.style === 'datestamp' || (stamp.mode !== 'off' && stamp.pos === 'border');
   const written = !!rec.caption?.trim();
   const borderHeight = h * g.bottom.h / g.H;
-  const onPaper = !dated && !written && borderHeight >= 48 && w >= (rec.type === 'video' ? 232 : 152);
+  const onPaper = !rec.frame?.startsWith("india-") && !dated && !written && borderHeight >= 48 && w >= (rec.type === 'video' ? 232 : 152);
   const parent = onPaper ? $('printEl') : $('printStatus');
   if (tab.parentElement !== parent) parent.prepend(tab);
   tab.querySelector('span').textContent = written ? 'Edit caption' : 'Add caption';
@@ -823,10 +823,30 @@ function markActive(container, id) {
 function buildPrintStrips() {
   const strip = $('frameStrip');
   strip.innerHTML = '';
+  const picker = $('frameCollection');
+  const collection = f => f.collection || 'Classic';
+  const names = new Set(FRAMES.map(collection));
+  picker.replaceChildren(...Array.from(names, name => new Option(name, name)));
+  picker.onchange = () => {
+    for (const button of strip.children) button.hidden = button.dataset.collection !== picker.value;
+    strip.scrollLeft = 0;
+    strip.querySelector('.active:not([hidden])')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  };
   for (const f of FRAMES) {
     const b = document.createElement('button');
     b.className = 'frame-sw';
-    b.style.background = f.swatch;
+    if (f.theme) {
+      b.className = 'india-sw';
+      const icon = document.createElement('i');
+      icon.style.backgroundImage = 'url("' + f.src + '")';
+      icon.style.backgroundPosition = (f.col * 100) + "% " + (f.row * 25) + "%";
+      const title = document.createElement('span');
+      title.textContent = f.name;
+      const theme = document.createElement('small');
+      theme.textContent = f.theme;
+      title.append(theme);
+      b.append(icon, title);
+    } else b.style.background = f.swatch;
     b.title = f.name;
     b.setAttribute('aria-label', f.name + ' frame');
     b.dataset.id = f.id;
@@ -835,40 +855,14 @@ function buildPrintStrips() {
       current.rec.frame = f.id;
       state.frame = f.id; save();
       markActive(strip, f.id);
+      layoutPrint();
       finishDevelop();
       rerenderPrint();
     });
+    b.dataset.collection = collection(f);
     strip.appendChild(b);
   }
-  for (const button of document.querySelectorAll('.edit-modes button')) {
-    button.addEventListener('click', () => {
-      for (const item of button.parentElement.children) {
-        const panel = $(item.getAttribute('aria-controls'));
-        item.setAttribute('aria-pressed', String(item === button));
-        panel.hidden = item !== button;
-      }
-      editCaption(false);
-    });
-  }
-  const ss = $('styleStrip');
-  ss.innerHTML = '';
-  for (const s of STYLES) {
-    const b = document.createElement('button');
-    b.className = 'style-sw';
-    b.dataset.id = s.id;
-    b.textContent = s.name;
-    b.addEventListener('click', () => {
-      if (!current) return;
-      current.rec.style = s.id;
-      state.style = s.id; save();
-      markActive(ss, s.id);
-      finishDevelop();
-      layoutPrint();
-      rerenderPrint();
-      updateUI();
-    });
-    ss.appendChild(b);
-  }
+
 }
 
 function rerenderPrint() {
@@ -910,15 +904,14 @@ async function renderEdit() {
 
 function syncPrintTools(rec) {
   markActive($('frameStrip'), rec.frame);
-  markActive($('styleStrip'), rec.style || 'normal');
+  const picker = $('frameCollection');
+  picker.value = $('frameStrip').querySelector('.active')?.dataset.collection || 'Classic';
+  picker.onchange();
   $('captionInput').value = rec.caption || '';
-  const st = stampOf(rec);
-  $('stampSel').value = st.mode;
-  $('stampPosSel').value = st.pos;
-  $('stampFmtSel').value = st.fmt;
+
 }
 
-const albumStatus = cur => cur.rec.id == null || cur.unsavedEdits ? 'Unsaved · Save a copy' : 'In album';
+const albumStatus = cur => cur.rec.id == null || cur.unsavedEdits ? 'Unsaved · Save a copy' : '';
 
 async function openPrint(rec, opts = {}) {
   current = { rec, photo: opts.photo || await blobToImage(rec.photo), fromAlbum: !!opts.fromAlbum };
@@ -935,7 +928,7 @@ async function openPrint(rec, opts = {}) {
   $('developPhoto').hidden = true;
   $('developVeil').hidden = true;
   pushOverlay($('printView'), onPrintClosed);
-  document.querySelector('.edit-modes button').click();
+  editCaption(false);
   $('frameStrip').querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   if (opts.animate) startDevelop(opts.printCanvas || await blobToImage(rec.print));
   else { el.classList.add('settled'); playPrintVideo(); }
@@ -2168,26 +2161,6 @@ function bindEvents() {
     editCaption(false);
     $('captionTab').focus({ preventScroll: true });
   });
-  const fillSel = (el, list, label = (o) => o.name) => {
-    el.innerHTML = '';
-    for (const o of list) el.appendChild(new Option(label(o), o.id));
-  };
-  fillSel($('stampSel'), STAMP_MODES);
-  fillSel($('stampPosSel'), STAMP_POSITIONS);
-  fillSel($('stampFmtSel'), STAMP_FORMATS);
-  const stampChanged = (key) => (e) => {
-    if (!current) return;
-    const rec = current.rec;
-    rec[key] = state[key] = e.target.value;
-    if (key !== 'stamp' && rec.stamp === 'off') { rec.stamp = state.stamp = 'date'; $('stampSel').value = 'date'; }
-    rec.stamp = $('stampSel').value;
-    rec.stampPos = $('stampPosSel').value;
-    rec.stampFmt = $('stampFmtSel').value;
-    save(); updateUI(); finishDevelop(); layoutPrint(); rerenderPrint();
-  };
-  $('stampSel').addEventListener('change', stampChanged('stamp'));
-  $('stampPosSel').addEventListener('change', stampChanged('stampPos'));
-  $('stampFmtSel').addEventListener('change', stampChanged('stampFmt'));
   $('btnPrintSound').addEventListener('click', (e) => {
     e.stopPropagation();
     const v = $('printVideo');
