@@ -1,3 +1,4 @@
+import { STAMP_SCALE } from './presets.js';
 import { printStock } from './stock.js';
 // Two columns of five watercolours. Keep each drawing at the same physical
 // scale across print sizes and reserve the adjacent paper for handwriting.
@@ -117,7 +118,7 @@ export function drawNote(c, g, frame, caption, date, family) {
   c.textBaseline = 'alphabetic';
   c.translate(x + width/2, bottom.y + px*1.1);
   if (date) {
-    c.font = 'bold ' + px*2 + 'px monospace';
+    c.font = 'bold ' + px*2*STAMP_SCALE + 'px monospace';
     c.fillText(date, 0, H - bottom.y - px*2.8, width);
   }
   if (caption) {

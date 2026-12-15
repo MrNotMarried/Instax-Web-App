@@ -140,6 +140,7 @@ export const STAMP_POSITIONS = [
   { id: 'photo', name: 'LCD on photo' },
   { id: 'border', name: 'On border' },
 ];
+export const STAMP_SCALE = 0.65;
 export const DEFAULT_STAMP_FORMAT = 'dmy-slash';
 export const STAMP_FORMATS = [
   { id: DEFAULT_STAMP_FORMAT, name: 'DD/MM/YYYY' },

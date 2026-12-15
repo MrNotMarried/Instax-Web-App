@@ -285,14 +285,14 @@ body {
 .lcd:has(#cancelTimer:not([hidden])) :is(.hud, .finder-stamp, .hud-badges, .focus-frame) { visibility: hidden; }
 .finder-stamp {
   position: absolute; right: 5%; bottom: 3%; pointer-events: none; z-index: 2;
-  font-size: var(--stamp-fs, 14px);
+  font-size: calc(var(--stamp-fs, 14px) * var(--stamp-scale, 1));
   white-space: pre;
 }
 .finder-stamp canvas { display: block; height: 1.6em; width: auto; filter: drop-shadow(0 1px 1px #281406c4); }
 .lcd:has(#useCamera:not([hidden]), #hudShots:not(:empty), #hudDeg:not(:empty)) .finder-stamp,
 .lcd.reviewing .finder-stamp { bottom: max(3%, 53px - var(--letterbox)); }
 .finder-stamp.border {
-  right: 0; left: 0; text-align: center; font: 600 10px var(--mono);
+  right: 0; left: 0; text-align: center; font: 600 calc(10px * var(--stamp-scale, 1)) var(--mono);
   color: rgba(255,255,255,.85); text-shadow: 0 1px 3px rgba(0,0,0,.8);
 }
 

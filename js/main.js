@@ -1,7 +1,7 @@
 import { drawThumbnail } from './numbered.js';
 import {
   FORMATS, FORMAT_ORDER, PX_PER_MM, FILM_BASE, FILMS, LENSES, STYLES, MODES, GELS, BODIES, THEMES, DEVELOP_SPEEDS, byId,
-  VIDEO_MAX_SECONDS, STAMP_MODES, STAMP_POSITIONS, STAMP_FORMATS, DEFAULT_STAMP_FORMAT, DEFAULT_DEGREE,
+  VIDEO_MAX_SECONDS, STAMP_MODES, STAMP_POSITIONS, STAMP_FORMATS, DEFAULT_STAMP_FORMAT, STAMP_SCALE, DEFAULT_DEGREE,
 } from './presets.js';
 import { Renderer, cropFor } from './renderer.js';
 import { Camera } from './camera.js';
@@ -184,6 +184,7 @@ function fitFinder() {
   const finder = $('finder');
   finder.style.width = w + 'px';
   finder.style.height = h + 'px';
+  finder.style.setProperty("--stamp-scale", STAMP_SCALE);
   finder.style.setProperty('--stamp-fs', clamp(h * .039, 10, 20).toFixed(1) + 'px');
   finder.style.setProperty('--letterbox', Math.max(0, (lh - h) / 2) + 'px');
   let dpr = sourceKind === 'image' ? 2 : Math.min(window.devicePixelRatio || 1, 2);

@@ -17,7 +17,7 @@ import { cafe } from './cafe.js';
 import { racing } from './racing.js';
 import { football } from './football.js';
 import { food, foodReview, reviewPaper, reviewNote } from './food.js';
-import { FORMATS, PX_PER_MM, DEFAULT_STAMP_FORMAT } from './presets.js';
+import { FORMATS, PX_PER_MM, DEFAULT_STAMP_FORMAT, STAMP_SCALE } from './presets.js';
 
 const CAPTION_FONT = '"Pocket Print 54", "Caveat", "Bradley Hand", "Segoe Print", "Marker Felt", "Comic Sans MS", cursive';
 
@@ -729,7 +729,7 @@ export async function composePrint(o) {
     let h = px * 2.6;
     const maxW = win.w - px * 6;
     while (sevenSegWidth(text, h) > maxW && h > px * 1.2) h -= px * 0.1;
-    drawSevenSeg(ctx, text, win.x + win.w - px * 3, win.y + win.h - barH - px * 2.6, h);
+    drawSevenSeg(ctx, text, win.x + win.w - px * 3, win.y + win.h - barH - px * 2.6, h * STAMP_SCALE);
   }
 
   // Inner shadow (recessed photo).
@@ -776,12 +776,12 @@ export async function composePrint(o) {
     ctx.textAlign = 'right';
     ctx.textBaseline = 'alphabetic';
     if (style === 'datestamp') {
-      ctx.font = `bold ${px * 3.3}px "Courier New", ui-monospace, monospace`;
+      ctx.font = `bold ${px * 3.3 * STAMP_SCALE}px "Courier New", ui-monospace, monospace`;
       ctx.fillStyle = frame.ink === '#f1f1f1' || frame.ink === '#ffffff' ? '#f4f4f4' : '#161616';
       ctx.globalAlpha = 0.9;
       ctx.fillText(text.replace(/ /g, '  '), g.ix + g.iw - px, caption ? g.H - px * 2.6 : g.bottom.y + g.bottom.h * 0.58);
     } else {
-      ctx.font = `600 ${px * 2.4}px -apple-system, "Helvetica Neue", Arial, sans-serif`;
+      ctx.font = `600 ${px * 2.4 * STAMP_SCALE}px -apple-system, "Helvetica Neue", Arial, sans-serif`;
       ctx.fillStyle = frame.ink;
       ctx.globalAlpha = 0.72;
       ctx.fillText(text, g.ix + g.iw, g.H - px * 2.6);
