@@ -1,3 +1,4 @@
+import { printStock } from './stock.js';
 // Two columns of five watercolours. Keep each drawing at the same physical
 // scale across print sizes and reserve the adjacent paper for handwriting.
 const src = new URL('../frames/india/watercolours.png', import.meta.url).href;
@@ -78,6 +79,7 @@ export async function drawIndia(c, g, f) {
   paper.setTransform(new DOMMatrix().scale(px/16));
   c.fillStyle = paper;
   c.fillRect(0,0,W,H);
+  printStock(c,g,f);
   c.globalCompositeOperation = 'multiply';
   c.imageSmoothingQuality = 'high';
   const index = f.row*2+f.col;

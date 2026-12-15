@@ -1,5 +1,5 @@
 // Service worker: cache-first app shell so the camera works offline.
-const VERSION = 'pocket-instant-v27';
+const VERSION = 'pocket-instant-v46';
 // Older Android installs can request icon paths from the original manifest.
 // Share the new cached PNGs so those requests never retrieve old HTTP cache entries.
 const LEGACY_ICONS = new Map([
@@ -19,8 +19,32 @@ const SHELL = [
   './js/renderer.js',
   './js/camera.js',
   './js/print.js',
+  './js/stock.js',
   './js/india.js',
   './js/nashik.js',
+  './js/wrapped.js',
+  './js/numbered.js',
+  './js/doomsday.js',
+  './js/newyear.js',
+  './js/wedding.js',
+  './js/concert.js',
+  './js/cinema.js',
+  './js/dump.js',
+  './frames/dump/art.png',
+  './js/meme.js', './frames/meme/art.png',
+  './js/y2k.js', './frames/y2k/art.png',
+  './js/cafe.js', './frames/cafe/art.png',
+  './js/racing.js', './frames/racing/art.png',
+  './js/football.js', './frames/football/art.png',
+  './js/food.js', './frames/food/art.png',
+  './js/passport.js',
+  './js/music.js',
+  './frames/cinema/art.png',
+  './frames/concert/art.png',
+  './frames/wedding/art.png',
+  './frames/newyear/art.png',
+  './frames/doomsday/art.png',
+  './frames/wrapped/art.png',
   './frames/nashik/art.png',
   './frames/nashik/title.png',
   './frames/india/watercolours.png',

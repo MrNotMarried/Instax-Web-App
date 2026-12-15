@@ -1,6 +1,22 @@
+import { music, musicNote } from './music.js';
+import { passports, passportNote } from './passport.js';
+import { printStock } from './stock.js';
 // Composes the final instant print: frame, photo, date imprint and handwritten caption.
 import { india, drawIndia, drawNote } from './india.js';
 import { nashik } from './nashik.js';
+import { wrapped } from './wrapped.js';
+import { doomsday } from './doomsday.js';
+import { newyear } from './newyear.js';
+import { wedding } from './wedding.js';
+import { concert } from './concert.js';
+import { cinema } from './cinema.js';
+import { dump } from './dump.js';
+import { meme } from './meme.js';
+import { y2k } from './y2k.js';
+import { cafe } from './cafe.js';
+import { racing } from './racing.js';
+import { football } from './football.js';
+import { food, foodReview, reviewPaper, reviewNote } from './food.js';
 import { FORMATS, PX_PER_MM, DEFAULT_STAMP_FORMAT } from './presets.js';
 
 const CAPTION_FONT = '"Pocket Print 54", "Caveat", "Bradley Hand", "Segoe Print", "Marker Felt", "Comic Sans MS", cursive';
@@ -291,7 +307,7 @@ export const FRAMES = [
   },
 ];
 
-FRAMES.push(...india, ...nashik);
+FRAMES.push(...india, ...nashik, ...wrapped, ...doomsday, ...newyear, ...wedding, ...concert, ...cinema, ...dump, ...meme, ...y2k, ...cafe, ...racing, ...football, foodReview, ...food, ...passports, ...music);
 export const frameById = (id) => FRAMES.find((f) => f.id === id) || FRAMES[0];
 
 let grainTile = null;
@@ -671,9 +687,13 @@ export async function composePrint(o) {
   const stamp = stampOf(o);
   const frameNo = 1 + ((o.seed || 7) % 36);
 
-  if (frame.drawPaper) await frame.drawPaper(ctx, g, frame);
+  if (music.includes(frame)) frame.drawPaper(ctx,g,{...frame,song:o.song});
+  else if (passports.includes(frame)) frame.drawPaper(ctx,g,{...frame,trip:o.trip});
+  else if (frame === foodReview) await frame.drawPaper(ctx, g, reviewPaper(frame, o.foodReview));
+  else if (frame.drawPaper) await frame.drawPaper(ctx, g, frame);
   else if (frame.theme) await drawIndia(ctx, g, frame);
   else frame.draw(ctx, g.W, g.H, px, rand);
+  if (!frame.theme) printStock(ctx,g,frame);
   paperGrain(ctx, g.W, g.H);
   if (!frame.matte) emboss(ctx, g.W, g.H, px);
   podSeam(ctx, g);
@@ -720,20 +740,18 @@ export async function composePrint(o) {
   ctx.shadowBlur = px * 0.55;
   ctx.fillStyle = '#000';
   ctx.fill('evenodd');
-  if (frame.theme) {
-    // The raised paper casts a soft shadow down and right into the opening.
-    // The existing clip confines both passes to the photo or transparent hole.
-    ctx.shadowColor = 'rgba(34, 22, 12, .36)';
-    ctx.shadowOffsetX = px * .36;
-    ctx.shadowOffsetY = px * .52;
-    ctx.shadowBlur = px * 1.12;
-    ctx.fill('evenodd');
-    ctx.shadowColor = 'rgba(38, 23, 12, .25)';
-    ctx.shadowOffsetX = px * .09;
-    ctx.shadowOffsetY = px * .14;
-    ctx.shadowBlur = px * .22;
-    ctx.fill('evenodd');
-  }
+  // The raised paper casts a soft shadow down and right into the opening.
+  // The existing clip confines both passes to the photo or transparent hole.
+  ctx.shadowColor = 'rgba(34, 22, 12, .36)';
+  ctx.shadowOffsetX = px * .36;
+  ctx.shadowOffsetY = px * .52;
+  ctx.shadowBlur = px * 1.12;
+  ctx.fill('evenodd');
+  ctx.shadowColor = 'rgba(38, 23, 12, .25)';
+  ctx.shadowOffsetX = px * .09;
+  ctx.shadowOffsetY = px * .14;
+  ctx.shadowBlur = px * .22;
+  ctx.fill('evenodd');
   ctx.restore();
 
   if (frame.over) frame.over(ctx, g.W, g.H, px, rng((o.seed || 1234) + 99), g);
@@ -745,7 +763,10 @@ export async function composePrint(o) {
   if (frame.theme) {
     const mode = stamp.mode === 'datetime' ? 'datetime' : 'date';
     const date = borderDate ? formatStamp(when, mode, 'print', stamp.fmt) : '';
-    drawNote(ctx, g, frame, caption, date, personalFont ? '"Personal Caption", ' + CAPTION_FONT : CAPTION_FONT);
+    const noteArea = frame === foodReview ? reviewNote(ctx, g, o.foodReview) :
+      music.includes(frame) ? musicNote(ctx,g,frame,o.song) :
+      passports.includes(frame) ? passportNote(ctx,g,frame,o.trip) : g;
+    drawNote(ctx, noteArea, frame, caption, date, personalFont ? '"Personal Caption", ' + CAPTION_FONT : CAPTION_FONT);
     return cv;
   }
   if (borderDate) {

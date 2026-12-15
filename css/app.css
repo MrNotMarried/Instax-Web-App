@@ -1175,6 +1175,17 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 
   border: 1px solid #fff2; border-radius: 9px; padding: 4px 12px 4px 5px;
   background: var(--chip); text-align: left; font: 650 13px var(--font);
 }
-.india-sw i { width: 50px; height: 30px; border-radius: 5px; background: white center / 200% auto no-repeat; }
+.india-sw canvas { border-radius: 5px; flex-shrink: 0; }
 .india-sw small { display: block; color: var(--ink-soft); margin-top: 3px; font: 12px var(--font); }
 .india-sw.active { border-color: var(--amber); color: var(--amber); }
+
+:is(#foodEditor,#tripEditor,#songEditor) { margin:auto; width:min(92vw,370px); max-height:90dvh; overflow:auto; padding:20px; background:#23211f; color:#fff7e7; border:1px solid #534a41; border-radius:20px; }
+:is(#foodEditor,#tripEditor,#songEditor)::backdrop { background:#000a; }
+:is(#foodForm,#tripForm,#songForm) { display:grid; gap:12px; }
+:is(#foodForm,#tripForm,#songForm) h2 { margin:0; font: bold 24px Georgia,serif; }
+:is(#foodForm,#tripForm,#songForm) label { display:grid; gap:5px; font:600 13px var(--font); }
+:is(#foodForm,#tripForm,#songForm) input { width:100%; min-width:0; font-size:16px; padding:11px; border:0; border-radius:9px; background:#fff4df; color:#30211a; user-select:text; -webkit-user-select:text; }
+:is(#foodForm,#tripForm,#songForm) div { display:flex; justify-content:space-between; }
+#foodStars button { width:20%; height:44px; font-size:30px; color:var(--amber); }
+:is(#foodForm,#tripForm,#songForm) button[type=submit] { background:var(--amber); color:#241d16; }
+#songForm input[type=range] { accent-color:var(--amber); padding:0; min-height:36px; touch-action:pan-y; }

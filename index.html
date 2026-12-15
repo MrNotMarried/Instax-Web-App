@@ -17,6 +17,40 @@
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body data-theme="black">
+  <dialog id="songEditor" aria-labelledby="songTitle">
+    <form id="songForm">
+      <h2 id="songTitle">Music diary</h2>
+      <label>Song title<input name="title" maxlength="40" placeholder="What was playing?"></label>
+      <label>Artist<input name="artist" maxlength="32" placeholder="Artist or band"></label>
+      <label>Caption<input name="caption" maxlength="40" placeholder="What does this song remind you of?"></label>
+      <label>Playback marker<input type="range" name="progress" min="0" max="100" value="37"></label>
+      <div><button type="button" id="songCancel" class="btn">Cancel</button>
+        <button class="btn" type="submit">Apply song</button></div>
+    </form>
+  </dialog>
+  <dialog id="tripEditor" aria-labelledby="tripTitle">
+    <form id="tripForm">
+      <h2 id="tripTitle">Travel passport</h2>
+      <label>Destination<input name="destination" maxlength="32" placeholder="City or country"></label>
+      <label>Location<input name="location" maxlength="32" placeholder="Station, landmark or neighbourhood"></label>
+      <label>Travel date<input name="date" type="date"></label>
+      <label>Caption<input name="caption" maxlength="40" placeholder="A memory from the trip"></label>
+      <div><button type="button" id="tripCancel" class="btn">Cancel</button>
+        <button class="btn" type="submit">Apply stamp</button></div>
+    </form>
+  </dialog>
+  <dialog id="foodEditor" aria-labelledby="foodTitle">
+    <form id="foodForm">
+      <h2 id="foodTitle">Food review</h2>
+      <label>Restaurant or stall<input name="restaurant" maxlength="32" placeholder="Where did you eat?"></label>
+      <label>Location<input name="location" maxlength="28" placeholder="Area or city"></label>
+      <label>Price<input name="price" maxlength="14" placeholder="₹150 for two"></label>
+      <label>Caption<input name="caption" maxlength="40" placeholder="What did you try?"></label>
+      <div id="foodStars" role="group" aria-label="Star rating"></div>
+      <div><button type="button" id="foodCancel" class="btn">Cancel</button>
+        <button class="btn" type="submit">Apply review</button></div>
+    </form>
+  </dialog>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       <symbol id="i-gear" viewBox="0 0 24 24"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.7-1L15 3.4h-4l-.4 2.6a7 7 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7 7 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></symbol>
@@ -439,7 +473,7 @@
         <button class="btn primary wide" id="btnInstall" hidden>Install app</button>
         <p class="install-help" id="installHelp"></p>
       </div>
-      <p class="fine"><strong>Pocket Instant · v26</strong><br>Works offline once installed. Your photos and videos are saved only on this device.<br>Captions use Pocket Print 54, with Caveat (SIL Open Font License) as a fallback.</p>
+      <p class="fine"><strong>Pocket Instant · v46</strong><br>Works offline once installed. Your photos and videos are saved only on this device.<br>Captions use Pocket Print 54, with Caveat (SIL Open Font License) as a fallback.</p>
     </div>
   </section>
 

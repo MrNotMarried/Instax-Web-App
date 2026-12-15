@@ -1,3 +1,4 @@
+import { drawThumbnail } from './numbered.js';
 import {
   FORMATS, FORMAT_ORDER, PX_PER_MM, FILM_BASE, FILMS, LENSES, STYLES, MODES, GELS, BODIES, THEMES, DEVELOP_SPEEDS, byId,
   VIDEO_MAX_SECONDS, STAMP_MODES, STAMP_POSITIONS, STAMP_FORMATS, DEFAULT_STAMP_FORMAT, DEFAULT_DEGREE,
@@ -783,7 +784,16 @@ function positionCaptionTab(rec, g, w, h) {
   const onPaper = !FRAMES.find(f => f.id === rec.frame)?.theme && !dated && !written && borderHeight >= 48 && w >= (rec.type === 'video' ? 232 : 152);
   const parent = onPaper ? $('printEl') : $('printStatus');
   if (tab.parentElement !== parent) parent.prepend(tab);
-  tab.querySelector('span').textContent = written ? 'Edit caption' : 'Add caption';
+  const kind = diaryKind(rec);
+  if (kind) {
+    tab.setAttribute('aria-controls',kind+'Editor');
+    tab.querySelector('span').textContent = (rec[kind] ? 'Edit ' : 'Add ') + kind;
+    tab.style.bottom = '';
+    return;
+  }
+  const review = rec.frame === 'food-review';
+  tab.setAttribute('aria-controls', review ? 'foodEditor' : 'captionRow');
+  tab.querySelector('span').textContent = review ? (rec.foodReview ? 'Edit review' : 'Add review') : written ? 'Edit caption' : 'Add caption';
   tab.style.bottom = (borderHeight - 44) / 2 + 'px';
 }
 
@@ -798,8 +808,85 @@ function fitCaptionKeyboard() {
   view.style.setProperty('--keyboard-height', viewport.height + 'px');
 }
 
+let foodRating = 0;
+function showRating(value) {
+  foodRating = value;
+  Array.from($('foodStars').children).forEach((button,i) => {
+    button.textContent = i < value ? '★' : '☆';
+    button.setAttribute('aria-pressed', String(i+1 === value));
+  });
+}
+
+function openFoodEditor() {
+  const rec = current.rec;
+  const form = $('foodForm');
+  for (const key of ['restaurant','location','price']) {
+    form.elements[key].value = rec.foodReview?.[key] || '';
+  }
+  form.elements.caption.value = rec.caption || '';
+  showRating(rec.foodReview?.rating || 0);
+  $('foodEditor').showModal();
+}
+
+function initFoodEditor() {
+  for (let n=1;n<=5;n++) {
+    const star = document.createElement('button');
+    star.type = 'button';
+    star.setAttribute('aria-label', n === 1 ? '1 star' : n+' stars');
+    star.onclick = () => showRating(foodRating === n ? 0 : n);
+    $('foodStars').append(star);
+  }
+  $('foodCancel').onclick = () => $('foodEditor').close();
+  $('foodForm').onsubmit = e => {
+    e.preventDefault();
+    const values = new FormData(e.target);
+    const rec = current.rec;
+    rec.foodReview = {rating:foodRating};
+    for (const key of ['restaurant','location','price']) rec.foodReview[key] = values.get(key).trim();
+    rec.caption = $('captionInput').value = values.get('caption').trim();
+    $('foodEditor').close();
+    layoutPrint();
+    rerenderPrint();
+  };
+}
+
+function diaryKind(rec) {
+  if (rec?.frame?.startsWith('passport-')) return 'trip';
+  if (rec?.frame?.startsWith('music-')) return 'song';
+}
+
+function initDiaryEditor(kind) {
+  const dialog = $(kind+'Editor');
+  $(kind+'Cancel').onclick = () => dialog.close();
+  $(kind+'Form').onsubmit = e => {
+    e.preventDefault();
+    const fields = new FormData(e.target);
+    const rec = current.rec;
+    rec[kind] = {};
+    for (const [key,value] of fields) {
+      if (key !== 'caption') rec[kind][key] = value.trim();
+    }
+    rec.caption = $('captionInput').value = fields.get('caption').trim();
+    dialog.close();
+    layoutPrint();
+    rerenderPrint();
+  };
+}
+
 function editCaption(editing) {
   if (editing) finishDevelop();
+  const kind = diaryKind(current?.rec);
+  if (editing && kind) {
+    const rec = current.rec;
+    const form = $(kind+'Form');
+    form.reset();
+    for (const input of form.querySelectorAll('input')) {
+      input.value = input.name === 'caption' ? rec.caption || '' : rec[kind]?.[input.name] ?? input.defaultValue;
+    }
+    $(kind+'Editor').showModal();
+    return;
+  }
+  if (editing && current?.rec.frame === 'food-review') return openFoodEditor();
   $('captionTab').hidden = editing;
   $('printStatus').hidden = editing;
   $('captionRow').hidden = !editing;
@@ -828,7 +915,15 @@ function buildPrintStrips() {
   const names = new Set(FRAMES.map(collection));
   picker.replaceChildren(...Array.from(names, name => new Option(name, name)));
   picker.onchange = () => {
-    for (const button of strip.children) button.hidden = button.dataset.collection !== picker.value;
+    for (const button of strip.children) {
+      button.hidden = button.dataset.collection !== picker.value;
+      if (button.hidden) continue;
+      const icon = button.querySelector('canvas');
+      if (!icon || icon.dataset.loaded) continue;
+      icon.dataset.loaded = '1';
+      drawThumbnail(icon, FRAMES.find(f => f.id === button.dataset.id))
+        .catch(() => { delete icon.dataset.loaded; });
+    }
     strip.scrollLeft = 0;
     strip.querySelector('.active:not([hidden])')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   };
@@ -837,14 +932,13 @@ function buildPrintStrips() {
     b.className = 'frame-sw';
     if (f.theme) {
       b.className = 'india-sw';
-      const icon = document.createElement('i');
-      icon.style.backgroundImage = 'url("' + f.src + '")';
-      icon.style.backgroundPosition = (f.col * 100) + "% " + (f.row * 25) + "%";
-      if (f.id.startsWith("nashik-")) {
-        icon.style.width = "34px"; icon.style.height = "34px";
-        icon.style.backgroundSize = "500% 200%";
-        icon.style.backgroundPosition = (f.col * 25) + "% " + (f.row * 100) + "%";
-      }
+      const icon = document.createElement('canvas');
+      icon.width = f.matte ? 102 : 150;
+      icon.height = f.matte ? 102 : 90;
+      icon.style.width = icon.width/3 + 'px';
+      icon.style.height = icon.height/3 + 'px';
+      icon.style.backgroundColor = f.paper || '#faf4e6';
+      icon.setAttribute('aria-hidden','true');
       const title = document.createElement('span');
       title.textContent = f.name;
       const theme = document.createElement('small');
@@ -2139,6 +2233,9 @@ function bindEvents() {
   // Print view.
   window.visualViewport?.addEventListener('resize', fitCaptionKeyboard);
   window.visualViewport?.addEventListener('scroll', fitCaptionKeyboard);
+  initFoodEditor();
+  initDiaryEditor('trip');
+  initDiaryEditor('song');
   $('captionTab').addEventListener('click', e => {
     e.stopPropagation();
     editCaption(true);
@@ -2253,7 +2350,7 @@ function bindEvents() {
 
   // Keyboard (desktop): space/enter = shutter, P = print lever, C = reset dials, M = menu.
   window.addEventListener('keydown', (e) => {
-    if (installIntro.open || $('largeCover').open) return;
+    if ($('songEditor').open || $('tripEditor').open || $('foodEditor').open || installIntro.open || $('largeCover').open) return;
     if (e.key === 'Escape' && e.target.tagName !== 'SELECT') {
       if (overlayStack.length) closeTopOverlay();
       else if (cancelCountdown) cancelCountdown();

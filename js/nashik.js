@@ -1,3 +1,4 @@
+import { printStock } from './stock.js';
 const src = new URL('../frames/nashik/art.png', import.meta.url).href;
 const title = new URL('../frames/nashik/title.png', import.meta.url).href;
 
@@ -50,6 +51,7 @@ async function drawNashik(c,g,f) {
   c.save();
   c.fillStyle=f.paper;
   c.fillRect(0,0,W,H);
+  printStock(c,g,f);
   const h=iy*.83, w=h*word.width/word.height;
   const brush=word.getContext('2d');
   brush.globalCompositeOperation='source-in';
