@@ -1,5 +1,6 @@
 // Composes the final instant print: frame, photo, date imprint and handwritten caption.
 import { india, drawIndia, drawNote } from './india.js';
+import { nashik } from './nashik.js';
 import { FORMATS, PX_PER_MM, DEFAULT_STAMP_FORMAT } from './presets.js';
 
 const CAPTION_FONT = '"Pocket Print 54", "Caveat", "Bradley Hand", "Segoe Print", "Marker Felt", "Comic Sans MS", cursive';
@@ -290,7 +291,7 @@ export const FRAMES = [
   },
 ];
 
-FRAMES.push(...india);
+FRAMES.push(...india, ...nashik);
 export const frameById = (id) => FRAMES.find((f) => f.id === id) || FRAMES[0];
 
 let grainTile = null;
@@ -670,10 +671,11 @@ export async function composePrint(o) {
   const stamp = stampOf(o);
   const frameNo = 1 + ((o.seed || 7) % 36);
 
-  if (frame.theme) await drawIndia(ctx, g, frame);
+  if (frame.drawPaper) await frame.drawPaper(ctx, g, frame);
+  else if (frame.theme) await drawIndia(ctx, g, frame);
   else frame.draw(ctx, g.W, g.H, px, rand);
   paperGrain(ctx, g.W, g.H);
-  emboss(ctx, g.W, g.H, px);
+  if (!frame.matte) emboss(ctx, g.W, g.H, px);
   podSeam(ctx, g);
 
   const rad = px * 0.52;

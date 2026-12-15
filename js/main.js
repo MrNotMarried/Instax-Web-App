@@ -780,7 +780,7 @@ function positionCaptionTab(rec, g, w, h) {
   const dated = rec.style === 'datestamp' || (stamp.mode !== 'off' && stamp.pos === 'border');
   const written = !!rec.caption?.trim();
   const borderHeight = h * g.bottom.h / g.H;
-  const onPaper = !rec.frame?.startsWith("india-") && !dated && !written && borderHeight >= 48 && w >= (rec.type === 'video' ? 232 : 152);
+  const onPaper = !FRAMES.find(f => f.id === rec.frame)?.theme && !dated && !written && borderHeight >= 48 && w >= (rec.type === 'video' ? 232 : 152);
   const parent = onPaper ? $('printEl') : $('printStatus');
   if (tab.parentElement !== parent) parent.prepend(tab);
   tab.querySelector('span').textContent = written ? 'Edit caption' : 'Add caption';
@@ -840,6 +840,11 @@ function buildPrintStrips() {
       const icon = document.createElement('i');
       icon.style.backgroundImage = 'url("' + f.src + '")';
       icon.style.backgroundPosition = (f.col * 100) + "% " + (f.row * 25) + "%";
+      if (f.id.startsWith("nashik-")) {
+        icon.style.width = "34px"; icon.style.height = "34px";
+        icon.style.backgroundSize = "500% 200%";
+        icon.style.backgroundPosition = (f.col * 25) + "% " + (f.row * 100) + "%";
+      }
       const title = document.createElement('span');
       title.textContent = f.name;
       const theme = document.createElement('small');
