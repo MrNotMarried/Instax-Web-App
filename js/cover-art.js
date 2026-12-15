@@ -1,3 +1,4 @@
+import { cropBox } from './reframe.js';
 import { geometry } from './print.js';
 
 const W = 891, H = 1260;
@@ -86,7 +87,7 @@ function wrap(ctx, text, width) {
   return lines;
 }
 
-export function drawCover(canvas, style, { colour, texture }, text, image, framed, back) {
+export function drawCover(canvas, style, { colour, texture }, text, image, framed, back, crop = {}) {
   const c = canvas.getContext('2d');
   const { title, story, author, location, event } = text;
   const meta = [location, event].filter(Boolean).join('   ·   ');
@@ -136,7 +137,11 @@ export function drawCover(canvas, style, { colour, texture }, text, image, frame
     }
     const scale = Math.max(w/sw, h/sh), cw = w/scale, ch = h/scale;
     c.imageSmoothingQuality = 'high';
-    c.drawImage(image, sx+(sw-cw)/2, sy+(sh-ch)*focus, cw, ch, x, y, w, h);
+    crop.source = {x:sx,y:sy,w:sw,h:sh};
+    crop.aspect = w/h;
+    crop.initial = {x:.5,y:((sh-ch)*focus+ch/2)/sh,z:1};
+    const b = cropBox(crop.source,crop.aspect,crop.pose || crop.initial);
+    c.drawImage(image,b.x,b.y,b.w,b.h,x,y,w,h);
   }
   function fade(y, h, from, to) {
     const grad = c.createLinearGradient(0, y, 0, y+h);

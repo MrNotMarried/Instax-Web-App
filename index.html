@@ -17,6 +17,13 @@
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body data-theme="black">
+  <dialog id="cropDialog" aria-labelledby="cropTitle">
+    <h2 id="cropTitle">Reframe photo</h2>
+    <p>Drag to move · Pinch or slide to zoom</p>
+    <canvas tabindex="0" aria-label="Move photo with arrow keys"></canvas>
+    <label>Zoom <input type="range" min="1" max="5" step=".01" aria-label="Zoom"><output></output></label>
+    <div><button class="btn" id="cropCancel">Cancel</button><button class="btn" id="cropReset">Reset</button><button class="btn primary" id="cropApply">Apply</button></div>
+  </dialog>
   <dialog id="songEditor" aria-labelledby="songTitle">
     <form id="songForm">
       <h2 id="songTitle">Music diary</h2>
@@ -244,6 +251,7 @@
         <div class="collection-row">
           <label for="frameCollection">Frame</label>
           <select id="frameCollection" aria-label="Frame collection" aria-controls="frameStrip"></select>
+          <button id="reframePrint" class="btn">Crop</button>
         </div>
         <div class="strip frame-strip" id="frameStrip" role="group" aria-label="Frames"></div>
       </div>
@@ -266,8 +274,34 @@
         Make zine
       </button>
     </header>
-    <p class="album-note">Stored on this device · Tap a print to edit or save a copy</p>
+    <div id="albumBrowse" hidden>
+      <select id="albumFilter" aria-label="Browse albums and days"></select>
+    </div>
+    <dialog id="momentEditor" aria-labelledby="momentHeading">
+      <form id="momentForm">
+        <h2 id="momentHeading">Add to album</h2>
+        <label>Album<select id="momentTarget"></select></label>
+        <label id="momentLabel">New album name<input id="momentName" maxlength="48" required placeholder="e.g. Goa with friends"></label>
+        <div><button class="btn" id="momentCancel" type="button">Cancel</button>
+          <button class="btn" type="submit">Add to album</button></div>
+      </form>
+    </dialog>
+    <div id="albumManage" hidden>
+      <span id="selectionCount" role="status">Stored on this device</span>
+      <button id="selectAllPrints" hidden>Select all</button>
+      <button id="selectPrints">Select</button>
+    </div>
     <div class="album-grid" id="albumGrid"></div>
+    <div id="albumOrder" hidden>
+      <button id="albumEarlier">← Earlier</button>
+      <button id="albumLater">Later →</button>
+    </div>
+    <div id="albumActions" hidden>
+      <button class="btn primary" id="addMoment">Add to album</button>
+      <button class="btn" id="leaveMoment" hidden>Remove</button>
+      <button class="btn" id="copyPrints">Duplicate</button>
+      <button class="btn danger" id="deletePrints">Delete</button>
+    </div>
     <div class="album-empty" id="albumEmpty" hidden>
       <div class="blank-print" aria-hidden="true"><i class="stripes"></i></div>
       <h3>Your first print</h3>
@@ -327,6 +361,7 @@
             <select id="coverSource" aria-label="Cover photo"></select>
             <button id="coverGallery" class="btn ghost" aria-label="Use another photo from gallery">Gallery</button>
             <input id="coverFile" type="file" accept="image/*" hidden>
+            <button id="coverCrop" class="btn ghost">Crop</button>
           </div>
           <div id="frontFields">
             <label>Cover title<input id="zineTitle" maxlength="48" placeholder="Six moments" enterkeyhint="done"></label>
@@ -364,6 +399,7 @@
       </div>
       <p id="zineHint" role="status"></p>
       <div id="zineSequence"></div>
+      <div class="edit-order" id="orderTools"><button id="orderMode">Select</button><button id="pageCrop">Crop</button><button id="pageEarlier">Earlier</button><button id="pageLater">Later</button><button id="pageReplace">Replace</button><button id="pageRemove">Remove</button><button id="changePages">Change photos</button></div>
       <details id="zineInstructions">
         <summary>How to fold the A4 sheet</summary>
         <div class="fold-map" aria-hidden="true"><span>5</span><span>4</span><span>3</span><span>2</span><span>6</span><span>7</span><span>8</span><span>1</span></div>
@@ -473,7 +509,7 @@
         <button class="btn primary wide" id="btnInstall" hidden>Install app</button>
         <p class="install-help" id="installHelp"></p>
       </div>
-      <p class="fine"><strong>Pocket Instant · v47</strong><br>Works offline once installed. Your photos and videos are saved only on this device.<br>Captions use Pocket Print 54, with Caveat (SIL Open Font License) as a fallback.</p>
+      <p class="fine"><strong>Pocket Instant · v50</strong><br>Works offline once installed. Your photos and videos are saved only on this device.<br>Captions use Pocket Print 54, with Caveat (SIL Open Font License) as a fallback.</p>
     </div>
   </section>
 

@@ -1,3 +1,4 @@
+import { editCrop } from './reframe.js';
 import { drawThumbnail } from './numbered.js';
 import {
   FORMATS, FORMAT_ORDER, PX_PER_MM, FILM_BASE, FILMS, LENSES, STYLES, MODES, GELS, BODIES, THEMES, DEVELOP_SPEEDS, byId,
@@ -68,6 +69,12 @@ let failedImport = false;
 const libraryActive = () => sourceKind === 'image' && !sample;
 let uploadedSrc = null;
 let zoom = 1;
+let focusX = .5, focusY = .5;
+function resetComposition() { zoom = 1; focusX = focusY = .5; }
+function changedComposition() {
+  if (libraryActive()) { libraryPrintId = null; pending = null; }
+  updateUI();
+}
 let busy = false;
 let firstShot = null;           // first exposure for double exposure / half-frame
 let bulb = null;                // long-exposure accumulator
@@ -151,10 +158,14 @@ function buildParams(extra = {}, l = lens(), stock = film()) {
   const aspect = p.two === 2 ? imgAspect() * 2 : imgAspect();
   const [sw, sh] = srcDims(currentSource());
   p.crop = cropFor(sw, sh, aspect, effectiveZoom(l.id));
+  if (libraryActive()) {
+    p.crop[0] = clamp(focusX-p.crop[2]/2,0,1-p.crop[2]);
+    p.crop[1] = clamp(focusY-p.crop[3]/2,0,1-p.crop[3]);
+  }
   p.mirror = isMirrored();
   if (p.two && firstShot && l.id === state.lens) {
     p.hasB = true;
-    p.cropB = cropFor(firstShot.w, firstShot.h, aspect, firstShot.zoom);
+    p.cropB = firstShot.crop || cropFor(firstShot.w, firstShot.h, aspect, firstShot.zoom);
     p.mirrorB = firstShot.mirror;
     p.ghost = 0.6;
   }
@@ -426,7 +437,7 @@ function takeFirstExposure() {
   c.width = w; c.height = h;
   const ctx = c.getContext('2d');
   ctx.drawImage(src, 0, 0, w, h);
-  firstShot = { canvas: c, w, h, zoom: effectiveZoom(), mirror: isMirrored() };
+  firstShot = { crop: libraryActive() ? buildParams().crop : null, canvas: c, w, h, zoom: effectiveZoom(), mirror: isMirrored() };
   renderer.uploadSecond(c);
   playShutter();
   haptic(25);
@@ -1020,6 +1031,7 @@ async function openPrint(rec, opts = {}) {
   $('frameStrip').style.setProperty('--thumb', `url("${current.thumb}")`);
   syncPrintTools(rec);
   $('btnDelete').hidden = !opts.fromAlbum;
+  $('reframePrint').hidden = rec.type === 'video';
   setupPrintVideo(current);
   $('developHint').textContent = albumStatus(current);
   $('printView').classList.toggle('from-album', !!opts.fromAlbum);
@@ -1278,19 +1290,179 @@ async function refreshAlbumButton() {
   } catch (e) { console.warn(e); }
 }
 
+let albumGeneration = 0;
+let visiblePrints = [];
+let selecting = false;
+let albumBusy = false;
+const selectedPrints = new Set();
+
+let albumFilter = '';
+let momentNames = [];
+
+function dayKey(rec) {
+  const d = new Date(rec.created);
+  return [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-');
+}
+
+function filteredPrints(list) {
+  const picker = $('albumFilter');
+  const moments = new Map(), days = new Map();
+  for (const rec of list) {
+    const day = dayKey(rec);
+    days.set(day,(days.get(day)||0)+1);
+    for (const name of rec.moments || []) moments.set(name,(moments.get(name)||0)+1);
+  }
+  momentNames = [...moments.keys()].sort((a,b)=>a.localeCompare(b));
+  picker.replaceChildren(new Option('All prints ('+list.length+')',''));
+  function group(label,keys,counts,prefix,format) {
+    if (!keys.length) return;
+    const section = document.createElement('optgroup');
+    section.label = label;
+    for (const key of keys) section.append(new Option(format(key)+' ('+counts.get(key)+')',prefix+key));
+    picker.append(section);
+  }
+  group('My albums',momentNames,moments,'moment:',name=>name);
+  const date = new Intl.DateTimeFormat(undefined,{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+  group('By day',[...days.keys()].sort().reverse(),days,'day:',key=>date.format(new Date(key+'T12:00:00')));
+  picker.value = albumFilter;
+  if (picker.selectedIndex < 0) picker.value = albumFilter = '';
+  $('albumBrowse').hidden = !list.length;
+  if (albumFilter.startsWith('day:')) return list.filter(rec=>dayKey(rec) === albumFilter.slice(4));
+  if (albumFilter.startsWith('moment:')) return list.filter(rec=>rec.moments?.includes(albumFilter.slice(7)));
+  return list;
+}
+
+function initMoments() {
+  const target = $('momentTarget'), input = $('momentName');
+  $('albumFilter').onchange = e => {
+    albumFilter = e.target.value;
+    renderAlbum();
+  };
+  $('addMoment').onclick = () => {
+    input.value = '';
+    target.replaceChildren(new Option('Create new album',''),...momentNames.map(name=>new Option(name,name)));
+    target.onchange();
+    $('momentEditor').showModal();
+  };
+  target.onchange = () => {
+    $('momentLabel').hidden = input.disabled = !!target.value;
+  };
+  $('momentCancel').onclick = () => $('momentEditor').close();
+  $('momentForm').onsubmit = e => {
+    e.preventDefault();
+    const name = target.value || input.value.trim();
+    if (!name) { input.value = ''; input.reportValidity(); return; }
+    $('momentEditor').close();
+    changeSelected('join',momentNames.find(n=>n.toLowerCase()===name.toLowerCase()) || name);
+  };
+  $('leaveMoment').onclick = () => changeSelected('leave',albumFilter.slice(7));
+}
+
+// Keep separate presentation orders for each album without changing capture dates.
+const orderKey = () => 'pocket-order:' + albumFilter;
+function orderedAlbum(list) {
+  try {
+    const ids = JSON.parse(localStorage.getItem(orderKey()) || '[]');
+    const ranks = new Map(ids.map((id,i)=>[id,i]));
+    return list.sort((a,b)=>(ranks.get(a.id) ?? -1)-(ranks.get(b.id) ?? -1));
+  } catch { return list; }
+}
+
+function moveAlbum(step) {
+  const grid = $('albumGrid');
+  const buttons = Array.from(grid.children);
+  const marked = b => selectedPrints.has(Number(b.dataset.id));
+  const moving = buttons.filter(marked);
+  if (step > 0) moving.reverse();
+  for (const b of moving) {
+    const i = buttons.indexOf(b), j = i+step;
+    if (buttons[j] && !marked(buttons[j])) [buttons[i],buttons[j]] = [buttons[j],buttons[i]];
+  }
+  try { localStorage.setItem(orderKey(),JSON.stringify(buttons.map(b=>Number(b.dataset.id)))); }
+  catch { toast('Could not save the new order.'); return; }
+  grid.replaceChildren(...buttons);
+  setZinePhotos(orderedAlbum(visiblePrints));
+  moving[0]?.scrollIntoView({block:'nearest'});
+  syncSelection();
+}
+
+function syncSelection() {
+  const items = $('albumGrid').children;
+  const count = selectedPrints.size;
+  $('albumManage').hidden = !items.length;
+  $('albumActions').hidden = !selecting;
+  $('albumOrder').hidden = !selecting || !count || count === items.length;
+  const marked = Array.from(items, b=>selectedPrints.has(Number(b.dataset.id)));
+  $('albumEarlier').disabled = albumBusy || !marked.some((v,i)=>v && marked[i-1]===false);
+  $('albumLater').disabled = albumBusy || !marked.some((v,i)=>v && marked[i+1]===false);
+  const inMoment = albumFilter.startsWith('moment:');
+  $('leaveMoment').hidden = !inMoment;
+  $('deletePrints').hidden = inMoment;
+  $('albumFilter').disabled = albumBusy || selecting;
+  $('makeZine').hidden = selecting;
+  $('selectPrints').textContent = selecting ? 'Cancel' : 'Select';
+  $('selectAllPrints').hidden = !selecting;
+  $('selectAllPrints').textContent = count === items.length ? 'Deselect all' : 'Select all';
+  $('selectionCount').textContent = selecting ? count + ' selected' : inMoment ? 'Remove keeps originals' : 'Stored on this device';
+  for (const id of ['selectPrints','selectAllPrints']) $(id).disabled = albumBusy;
+  for (const id of ['copyPrints','deletePrints','addMoment','leaveMoment']) $(id).disabled = albumBusy || !count;
+  for (const item of items) {
+    if (selecting) item.setAttribute('aria-pressed', String(selectedPrints.has(Number(item.dataset.id))));
+    else item.removeAttribute('aria-pressed');
+  }
+}
+
+async function changeSelected(action, moment) {
+  if (albumBusy || !selectedPrints.size) return;
+  const ids = [...selectedPrints];
+  const label = ids.length + (ids.length === 1 ? ' print' : ' prints');
+  const deleting = action === 'delete';
+  if (action === 'leave' && !confirm('Remove ' + label + ' from “' + moment + '”? Originals stay in All prints.')) return;
+  if (deleting && !confirm('Permanently delete ' + label + ' from all Pocket Instant albums? This cannot be undone. Photos in your phone gallery will stay there.')) return;
+  albumBusy = true;
+  syncSelection();
+  try {
+    await album.batch(action, ids, moment);
+    if (action === 'join') albumFilter = 'moment:' + moment;
+    if (deleting) {
+      if (ids.includes(libraryPrintId)) libraryPrintId = null;
+      if (ids.includes(pending?.rec.id)) { pending = null; updateUI(); }
+    }
+    refreshAlbumButton();
+    if (!$('albumView').hidden) {
+      await renderAlbum();
+      if (!deleting) $('albumGrid').scrollTop = 0;
+    }
+    if (action !== 'join') toast(label + ({delete:' deleted',duplicate:' duplicated',leave:' removed from album'})[action]);
+  } catch {
+    toast('Could not update the album. Check device storage and try again.');
+  } finally {
+    albumBusy = false;
+    if (!$('albumView').hidden) syncSelection();
+  }
+}
+
 async function renderAlbum() {
+  const generation = ++albumGeneration;
+  selectedPrints.clear();
+  selecting = false;
+  $('albumOrder').hidden = $('albumManage').hidden = $('albumActions').hidden = true;
   albumUrls.forEach((u) => URL.revokeObjectURL(u));
   albumUrls = [];
   const grid = $('albumGrid');
   $('makeZine').hidden = true;
+  $('albumBrowse').hidden = true;
   grid.innerHTML = '';
   let list = [];
   try { list = await album.all(); } catch (e) { toast('Couldn\'t open the album'); }
+  if (generation !== albumGeneration) return;
+  list = orderedAlbum(filteredPrints(list));
   setZinePhotos(list);
+  visiblePrints = list;
   $('makeZine').hidden = false;
   $('albumEmpty').hidden = list.length > 0;
   grid.hidden = !list.length;
-  document.querySelector('.album-note').hidden = !list.length;
+
   $('albumTotal').textContent = list.length ? `· ${list.length}` : '';
   for (const rec of list) {
     const b = document.createElement('button');
@@ -1307,17 +1479,30 @@ async function renderAlbum() {
       vb.textContent = `▶ ${Math.round(rec.duration || 8)}s`;
       b.appendChild(vb);
     }
-    b.addEventListener('click', () => openPrint(rec, { fromAlbum: true }));
+    b.dataset.id = rec.id;
+    b.addEventListener('click', () => {
+      if (albumBusy) return;
+      if (!selecting) return openPrint(rec, { fromAlbum: true });
+      if (selectedPrints.has(rec.id)) selectedPrints.delete(rec.id);
+      else selectedPrints.add(rec.id);
+      syncSelection();
+    });
     grid.appendChild(b);
   }
+  syncSelection();
 }
 
 function openAlbum() {
+  albumFilter = '';
   hideReview();
   pushOverlay($('albumView'), () => {
+    albumGeneration++;
+    selectedPrints.clear();
+    selecting = false;
     albumUrls.forEach((u) => URL.revokeObjectURL(u));
     albumUrls = [];
     $('albumGrid').replaceChildren();
+    visiblePrints = [];
     setZinePhotos([]);
   });
   renderAlbum();
@@ -1905,10 +2090,10 @@ async function importFile(file, isSample = false) {
     fitFinder();
     uploadedSrc = null;
     if (twoKind() !== 2) firstShot = null;
-    zoom = 1;
+    resetComposition();
     $('finderMsg').hidden = true;
     updateUI();
-    if (!isSample) toast(twoKind() ? TWO_TIPS[twoKind()] : 'Pull PRINT to print this photo, or press the shutter.');
+    if (!isSample) toast(twoKind() ? TWO_TIPS[twoKind()] : 'Drag to move · Pinch to zoom · Pull PRINT');
   } catch (e) {
     if (isSample) showFinderMsg('Use your camera or choose a photo.');
     else {
@@ -1929,11 +2114,13 @@ async function makeGalleryPrint(file) {
     const created = Date.now();
     const settings = newRecord('photo', created, null);
     // Reuse a finished print's pixels, stripping any private file metadata.
-    const canvas = await isInstantPrint(file, photo) ? photo
+    const framed = await isInstantPrint(file, photo);
+    if (!framed) settings.photo = await canvasToBlob(photo,'image/jpeg',.96);
+    const canvas = framed ? photo
       : await composePrint({ ...settings, photo, date: created });
     const print = await printToBlob(canvas);
     if (!print) throw new Error('Photo could not be framed');
-    return { id: 'gallery-' + created + '-' + settings.seed, created, print, gallery: true };
+    return { ...(framed ? {} : settings), id: 'gallery-' + created + '-' + settings.seed, created, print, gallery: true };
   } finally {
     photo.width = photo.height = 0;
   }
@@ -2162,7 +2349,23 @@ function bindEvents() {
   // Back buttons.
   $('btnMenu').addEventListener('click', () => { unlockAudio(); playClick(); openMenu(); });
   $('btnReset').addEventListener('click', resetDials);
+  initMoments();
   $('btnAlbum').addEventListener('click', openAlbum);
+  $('selectPrints').onclick = () => {
+    selecting = !selecting;
+    selectedPrints.clear();
+    syncSelection();
+  };
+  $('selectAllPrints').onclick = () => {
+    const items = $('albumGrid').children;
+    if (selectedPrints.size === items.length) selectedPrints.clear();
+    else for (const item of items) selectedPrints.add(Number(item.dataset.id));
+    syncSelection();
+  };
+  $('albumEarlier').onclick = () => moveAlbum(-1);
+  $('albumLater').onclick = () => moveAlbum(1);
+  $('copyPrints').onclick = () => changeSelected('duplicate');
+  $('deletePrints').onclick = () => changeSelected('delete');
   $('btnImport').addEventListener('click', pickFile);
   $('btnImportAlt').addEventListener('click', pickFile);
   $('fileInput').addEventListener('change', (e) => { importFile(e.target.files[0]); e.target.value = ''; });
@@ -2276,9 +2479,19 @@ function bindEvents() {
   });
   $('btnDownload').addEventListener('click', savePrint);
   $('btnDone').addEventListener('click', closeTopOverlay);
+  $('reframePrint').onclick = async () => {
+    const cur = current;
+    if (!cur || cur.exporting || cur.rec.type === 'video') return;
+    finishDevelop();
+    const win = photoWindow(cur.rec.format,cur.rec.style);
+    const pose = await editCrop(cur.photo,win.w/win.h,cur.rec.reframe);
+    if (!pose || current !== cur) return;
+    cur.rec.reframe = pose;
+    rerenderPrint();
+  };
   $('btnDelete').addEventListener('click', async () => {
     if (!current || current.rec.id == null) return;
-    if (!confirm('Delete this print?')) return;
+    if (!confirm('Permanently delete this print from all Pocket Instant albums? This cannot be undone.')) return;
     const cur = current;
     if (cur.rendering) await waitForEdits(cur);
     if (current !== cur) return;
@@ -2315,23 +2528,35 @@ function bindEvents() {
   const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
   lcd.addEventListener('pointerdown', (e) => {
     if (e.target.closest('button') || !$('review').hidden || cancelCountdown) return;
+    lcd.setPointerCapture(e.pointerId);
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pts.size === 2) pinch = { d: dist(), z: zoom };
   });
   lcd.addEventListener('pointermove', (e) => {
-    if (!pts.has(e.pointerId)) return;
+    const old = pts.get(e.pointerId);
+    if (!old) return;
+    if (libraryActive() && pts.size === 1 && !busy) {
+      const [x,y,w,h] = buildParams().crop;
+      const rect = $('finder').getBoundingClientRect();
+      const nx = clamp(x-(e.clientX-old.x)*w/rect.width,0,1-w);
+      const ny = clamp(y-(e.clientY-old.y)*h/rect.height*(twoKind()===2?2:1),0,1-h);
+      if (nx !== x || ny !== y) {
+        focusX = nx+w/2; focusY = ny+h/2;
+        changedComposition();
+      }
+    }
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch && pts.size === 2) {
       zoom = clamp(pinch.z * dist() / Math.max(1, pinch.d), 1, 4);
-      updateUI();
+      changedComposition();
     }
   });
   const up = (e) => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; };
   lcd.addEventListener('pointerup', up);
   lcd.addEventListener('pointercancel', up);
   lcd.addEventListener('click', (e) => { if (!e.target.closest('button')) hideReview(); });
-  lcd.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) { zoom = 1; updateUI(); } });
-  lcd.addEventListener('wheel', (e) => { e.preventDefault(); zoom = clamp(zoom * (e.deltaY < 0 ? 1.08 : 0.926), 1, 4); updateUI(); }, { passive: false });
+  lcd.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) { resetComposition(); changedComposition(); } });
+  lcd.addEventListener('wheel', (e) => { e.preventDefault(); zoom = clamp(zoom * (e.deltaY < 0 ? 1.08 : 0.926), 1, 4); changedComposition(); }, { passive: false });
 
   const relayout = () => { fitFinder(); layoutPrint(); if (!$('review').hidden && pending) showReview(pending.photo); };
   window.addEventListener('resize', relayout);
@@ -2351,7 +2576,7 @@ function bindEvents() {
 
   // Keyboard (desktop): space/enter = shutter, P = print lever, C = reset dials, M = menu.
   window.addEventListener('keydown', (e) => {
-    if ($('songEditor').open || $('tripEditor').open || $('foodEditor').open || installIntro.open || $('largeCover').open) return;
+    if ($('cropDialog').open || $('momentEditor').open || $('songEditor').open || $('tripEditor').open || $('foodEditor').open || installIntro.open || $('largeCover').open) return;
     if (e.key === 'Escape' && e.target.tagName !== 'SELECT') {
       if (overlayStack.length) closeTopOverlay();
       else if (cancelCountdown) cancelCountdown();

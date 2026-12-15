@@ -1,3 +1,4 @@
+import { editCrop } from './reframe.js';
 import { canvasToBlob } from './print.js';
 import { galleryDraft } from './album.js';
 import { drawCover } from './cover-art.js';
@@ -16,6 +17,7 @@ export function bindCovers({ decodePhoto, blobToImage, toast, remember }) {
   const front = $('zineFront'), rear = $('zineRear');
   const sides = ['front', 'back'];
   let side = 'front', selection = {}, uploads = {}, photos = [], version = 0;
+  let crops = {}, windows = {};
   let ready = Promise.resolve();
   const styles = [...$('coverStyle').children], textures = [...$('coverTexture').children];
   const custom = $('coverColour'), match = $('matchCovers');
@@ -82,9 +84,12 @@ export function bindCovers({ decodePhoto, blobToImage, toast, remember }) {
     for (const name of sides) {
       const back = name === 'back';
       const pick = selection[name];
-      const image = pick === 'gallery' ? uploads[name]?.image
-        : (photos.find(p => p.id === pick) || photos[back ? photos.length - 1 : 0])?.image;
-      drawCover(back ? rear : front, style, paperFor(name), text, image, pick !== 'gallery', back);
+      const page = photos.find(p => p.id === pick) || photos[back ? photos.length-1 : 0];
+      const image = pick === 'gallery' ? uploads[name]?.image : page?.image;
+      const id = pick === 'gallery' ? pick : page?.id;
+      const pose = crops[name]?.id === id ? crops[name].pose : undefined;
+      windows[name] = {image,id,pose};
+      drawCover(back ? rear : front, style, paperFor(name), text, image, pick !== 'gallery', back, windows[name]);
     }
   }
   function show(name) {
@@ -116,21 +121,36 @@ export function bindCovers({ decodePhoto, blobToImage, toast, remember }) {
     paint();
     remember();
   };
+  $('coverCrop').onclick = async () => {
+    const target = side, token = version;
+    await ready;
+    if (token !== version) return;
+    const win = windows[target];
+    if (!win?.source) return;
+    const pose = await editCrop(win.image,win.aspect,win.pose || win.initial,win.source);
+    if (pose && token === version) {
+      crops[target] = {id:win.id,pose};
+      paint();
+      remember();
+    }
+  };
   $('coverGallery').onclick = () => file.click();
   file.onchange = async () => {
     const selected = file.files[0];
     file.value = '';
     if (!selected) return;
     const target = side, token = version;
+    if (uploads[target] && !confirm('Replace this cover photo? The original stays in your gallery.')) return;
     $('coverGallery').disabled = source.disabled = true;
     const actions = document.querySelector('#zineEdit .zine-actions');
     const order = $('zineSequence');
-    order.inert = $('zineSort').disabled = actions.inert = true;
+    $('coverCrop').disabled = $('orderTools').inert = order.inert = $('zineSort').disabled = actions.inert = true;
     try {
       const photo = await decodePhoto(selected);
       const blob = await canvasToBlob(photo, 'image/jpeg', .95);
       if (!blob) throw new Error('Cover unavailable');
       if (token !== version) return;
+      delete crops[target];
       uploads[target] = { image: photo, blob };
       selection[target] = 'gallery';
       keepImages();
@@ -141,7 +161,7 @@ export function bindCovers({ decodePhoto, blobToImage, toast, remember }) {
       if (token === version) toast('Could not read this cover. Try a JPEG or PNG.');
     } finally {
       $('coverGallery').disabled = source.disabled = actions.inert = false;
-      order.inert = $('zineSort').disabled = false;
+      $('coverCrop').disabled = $('orderTools').inert = order.inert = $('zineSort').disabled = false;
     }
   };
   for (const el of Object.values(fields)) el.oninput = () => { paint(); remember(); };
@@ -150,6 +170,7 @@ export function bindCovers({ decodePhoto, blobToImage, toast, remember }) {
       const token = ++version;
       for (const [key, el] of Object.entries(fields)) el.value = draft[key] || '';
       restoreDesign(draft);
+      crops = {...draft.coverCrops};
       selection = { ...draft.covers };
       uploads = {};
       if (draft.hasCoverPhotos) {
@@ -164,7 +185,7 @@ export function bindCovers({ decodePhoto, blobToImage, toast, remember }) {
       }
     },
     draft: () => ({
-      ...values(), bio: legacyBio, covers: selection, hasCoverPhotos: !!Object.keys(uploads).length,
+      ...values(), bio: legacyBio, covers: selection, coverCrops:crops, hasCoverPhotos: !!Object.keys(uploads).length,
       style, backgrounds, match: match.checked,
     }),
     hasContent: () => Object.values(values()).some(Boolean) || Object.keys(uploads).length > 0
@@ -174,11 +195,11 @@ export function bindCovers({ decodePhoto, blobToImage, toast, remember }) {
       version++;
       uploads = {};
       keepImages();
-      selection = {};
+      selection = {}; crops = {}; windows = {};
       restoreDesign({});
       for (const el of Object.values(fields)) el.value = '';
     },
-    close() { version++; photos = []; uploads = {}; },
+    close() { version++; windows = {}; photos = []; uploads = {}; },
     display(selected, sequence, reset) {
       const token = ++version;
       photos = selected.map((p, i) => ({ id: String(p.id), image: sequence.children[i].firstChild }));

@@ -1,3 +1,4 @@
+import { cropBox, whole } from './reframe.js';
 import { music, musicNote } from './music.js';
 import { passports, passportNote } from './passport.js';
 import { printStock } from './stock.js';
@@ -656,12 +657,9 @@ function filmRebate(ctx, g, style, win, photo, frameNo) {
 }
 
 // Cover-fit draw.
-function drawCover(ctx, img, r) {
-  const sw = img.width || img.videoWidth, sh = img.height || img.videoHeight;
-  const ra = r.w / r.h, sa = sw / sh;
-  let cw = sw, ch = sh;
-  if (sa > ra) cw = sh * ra; else ch = sw / ra;
-  ctx.drawImage(img, (sw - cw) / 2, (sh - ch) / 2, cw, ch, r.x, r.y, r.w, r.h);
+function drawCover(ctx, img, r, pose) {
+  const b = cropBox(whole(img), r.w/r.h, pose);
+  ctx.drawImage(img,b.x,b.y,b.w,b.h,r.x,r.y,r.w,r.h);
 }
 
 /**
@@ -709,7 +707,7 @@ export async function composePrint(o) {
 
   if (o.hole) ctx.clearRect(win.x, win.y, win.w, win.h);
   else if (o.photo) {
-    drawCover(ctx, o.photo, win);
+    drawCover(ctx, o.photo, win, o.reframe);
     if (style === 'collodion') collodionTone(ctx, win);
   }
   if (style === 'collodion') collodionEdges(ctx, win, px, rand);

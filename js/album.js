@@ -41,7 +41,11 @@ export const album = {
     return tx('readwrite', (s) => reqP(s.add(rec)));
   },
   async put(rec) {
-    return tx('readwrite', (s) => reqP(s.put(rec)));
+    return tx('readwrite', async s => {
+      const saved = await reqP(s.get(rec.id));
+      if (!saved) throw new Error('Missing print');
+      return reqP(s.put({...rec, moments: saved.moments || []}));
+    });
   },
   async get(id) {
     return tx('readonly', (s) => reqP(s.get(id)));
@@ -49,16 +53,48 @@ export const album = {
   async remove(id) {
     return tx('readwrite', (s) => reqP(s.delete(id)));
   },
+  async batch(action, ids, moment) {
+    if (['join','leave'].includes(action) && !moment) throw new Error('Missing album name');
+    if (!['duplicate', 'delete', 'join', 'leave'].includes(action)) throw new Error('Unknown album action');
+    const keys = [...new Set(ids)];
+    const copiedAt = Date.now();
+    return tx('readwrite', async store => {
+      try {
+        // Keep the original capture time for stamps. IndexedDB assigns new IDs.
+        for (const key of keys) {
+          if (action === 'delete') await reqP(store.delete(key));
+          else {
+            const record = await reqP(store.get(key));
+            if (!record) throw new Error('Missing print');
+            if (action === 'join' || action === 'leave') {
+              const names = new Set(record.moments);
+              if (action === 'join') names.add(moment);
+              else names.delete(moment);
+              record.moments = [...names];
+              await reqP(store.put(record));
+              continue;
+            }
+            delete record.id;
+            record.copiedAt = copiedAt;
+            await reqP(store.add(record));
+          }
+        }
+      } catch (error) {
+        try { store.transaction.abort(); } catch { /* already aborted */ }
+        throw error;
+      }
+    });
+  },
   async all() {
     const list = await tx('readonly', (s) => reqP(s.getAll()));
-    return (list || []).sort((a, b) => b.created - a.created);
+    return (list || []).sort((a, b) => (b.copiedAt ?? b.created) - (a.copiedAt ?? a.created));
   },
   async count() {
     return tx('readonly', (s) => reqP(s.count()));
   },
 };
 
-// Keep only the framed copies for the current zine. Isolate these from the
+// Keep the framed copies and editable sources for the current zine. Isolate these from the
 // camera album so they never affect the last shot, album count or film pack.
 const DRAFT_DB = 'pocket-instant-zine';
 export const galleryDraft = {
