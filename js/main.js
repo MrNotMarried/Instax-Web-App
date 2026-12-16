@@ -232,7 +232,7 @@ function showFinderMsg(text, showEnable = true) {
 }
 
 async function startCamera(facing = state.facing) {
-  if (startingCamera || busy || clip) return false;
+  if (startingCamera || busy || clip || !initRenderer()) return false;
   startingCamera = true;
   $('useCamera').disabled = true;
   $('useCamera').querySelector('span').textContent = 'Opening…';
@@ -2066,7 +2066,7 @@ async function decodePhoto(file) {
 }
 
 async function importFile(file, isSample = false) {
-  if (!file || !renderer || busy) return;
+  if (!file || busy || !initRenderer()) return;
   if (!isSample) {
     // The previous review is no longer the requested subject. Lock capture
     // while the native picker hands off a potentially large image.
@@ -2560,7 +2560,7 @@ function bindEvents() {
 
   const relayout = () => { fitFinder(); layoutPrint(); if (!$('review').hidden && pending) showReview(pending.photo); };
   window.addEventListener('resize', relayout);
-  new ResizeObserver(layoutPrint).observe($('printStage'));
+  if (window.ResizeObserver) new ResizeObserver(layoutPrint).observe($('printStage'));
   window.addEventListener('orientationchange', () => setTimeout(relayout, 300));
 
   // Release the camera in the background; resume on return.
@@ -2656,6 +2656,22 @@ async function updateStorageInfo() {
 }
 
 // ---------------- Boot ----------------
+function initRenderer() {
+  if (renderer) return true;
+  try {
+    renderer = new Renderer(viewCanvas);
+  } catch (e) {
+    console.error(e);
+    $('btnImportAlt').hidden = true;
+    $('btnImport').disabled = true;
+    showFinderMsg('Your browser doesn\'t support WebGL, which this camera needs for its effects.', false);
+    return false;
+  }
+  requestAnimationFrame(loop);
+  setInterval(updateFinderStamp, 1000);
+  return true;
+}
+
 async function boot() {
   applyTheme();
   buildPrintStrips();
@@ -2675,17 +2691,12 @@ async function boot() {
   updateUI();
   ensureFonts();
   refreshAlbumButton();
-  try {
-    renderer = new Renderer(viewCanvas);
-  } catch (e) {
-    console.error(e);
-    $('btnImportAlt').hidden = true;
-    $('btnImport').disabled = true;
-    showFinderMsg('Your browser doesn\'t support WebGL, which this camera needs for its effects.', false);
+  if (location.pathname.endsWith('/open52.html')) {
+    $('btnEnableCam').textContent = 'Use camera';
+    showFinderMsg('Open your album below, choose a photo or start the camera.');
     return;
   }
-  requestAnimationFrame(loop);
-  setInterval(updateFinderStamp, 1000);
+  if (!initRenderer()) return;
   if (installed) {
     if (!state.installIntroSeen) { state.installIntroSeen = true; save(); }
     requestPersistence();
