@@ -1737,7 +1737,7 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 
         <button class="btn primary wide" id="btnInstall" hidden>Install app</button>
         <p class="install-help" id="installHelp"></p>
       </div>
-      <p class="fine"><strong>Pocket Instant · v52</strong><br>Works offline once installed. Your photos and videos are saved only on this device.<br>Captions use Pocket Print 54, with Caveat (SIL Open Font License) as a fallback.</p>
+      <p class="fine"><strong>Pocket Instant · v54</strong><br>Works offline once installed. Your photos and videos are saved only on this device.<br>Captions use Pocket Print 54, with Caveat (SIL Open Font License) as a fallback.</p>
     </div>
   </section>
 
@@ -1787,6 +1787,10 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 
     // Boot independently of service worker installation and network availability.
     try {
       if (navigator.serviceWorker && window.isSecureContext) {
+        const warmCache = () => navigator.serviceWorker.controller?.postMessage('cache-extras');
+        navigator.serviceWorker.addEventListener('controllerchange', warmCache);
+        window.addEventListener('online', warmCache);
+        warmCache();
         navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
           .then(reg => reg.update()).catch(error => console.warn('Offline update unavailable', error));
       }

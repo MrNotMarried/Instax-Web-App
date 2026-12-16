@@ -1,5 +1,5 @@
 // Service worker: cache-first app shell so the camera works offline.
-const VERSION = 'pocket-instant-v53';
+const VERSION = 'pocket-instant-v54';
 // Older Android installs can request icon paths from the original manifest.
 // Share the new cached PNGs so those requests never retrieve old HTTP cache entries.
 const LEGACY_ICONS = new Map([
@@ -73,8 +73,33 @@ const SHELL = [
   './icons/instant-180.png?v=19',
 ];
 
-self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map(path => new Request(/\.(js|css)$/.test(path) ? path + '?v=51' : path, { cache: 'reload' })))).then(() => self.skipWaiting()));
+// The Pages homepage contains the complete camera bundle. Artwork is optional.
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(VERSION);
+    await cache.add(new Request('./index.html', {cache:'reload'}));
+    await self.skipWaiting();
+  })());
+});
+
+let warming;
+self.addEventListener('message', event => {
+  if (event.data !== 'cache-extras') return;
+  if (!warming) warming = (async () => {
+    const cache = await caches.open(VERSION);
+    const pending = SHELL.filter(path => !['./','./index.html','./camera.html'].includes(path));
+    async function download() {
+      while (pending.length) {
+        const path = pending.shift();
+        const url = /\.(js|css)$/.test(path) ? path+'?v=51' : path;
+        try {
+          if (!await cache.match(url)) await cache.add(new Request(url,{cache:'reload'}));
+        } catch { /* Retry missing extras on the next online launch. */ }
+      }
+    }
+    await Promise.all(Array.from({length:4},download));
+  })().finally(() => { warming = null; });
+  event.waitUntil(warming);
 });
 
 self.addEventListener('activate', (e) => {
@@ -94,11 +119,21 @@ self.addEventListener('fetch', (e) => {
   // Android checks the original manifest URL for installed app updates.
   // Revalidate it even when an older copy already exists in Cache Storage.
   const manifest = path === 'manifest.webmanifest';
-  // Serve the HTML installed with these modules, even on a stalled connection.
-  // The browser checks for a new worker independently on navigation.
-  if (req.mode === 'navigate' && (path === '' || path === 'index.html' || path === 'camera.html')) {
-    e.respondWith(caches.open(VERSION).then(cache => cache.match('./index.html'))
-      .catch(() => undefined).then(hit => hit || fetch(req)));
+  // Revalidate the self-contained homepage. Bound the wait on slow networks.
+  if (req.mode === 'navigate' && ['', 'index.html', 'camera.html'].includes(path)) {
+    e.respondWith((async () => {
+      const saved = await caches.match('./index.html',{cacheName:VERSION}).catch(() => null);
+      const controller = new AbortController();
+      const timer = saved && setTimeout(() => controller.abort(), 2500);
+      try {
+        const response = await fetch(req, {cache:'no-cache', signal:controller.signal});
+        if (!response.ok && saved) return saved;
+        return response;
+      } catch (error) {
+        if (saved) return saved;
+        throw error;
+      } finally { clearTimeout(timer); }
+    })());
     return;
   }
   if (manifest) {
