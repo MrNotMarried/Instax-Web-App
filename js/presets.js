@@ -44,6 +44,46 @@ export const FILMS = [
   { id: 'night', extra: true, name: 'Night', swatch: 'linear-gradient(135deg,#4b6cb7,#0b1026)', p: { exposure: -0.1, temp: -0.3, contrast: 1.25, saturation: 0.8, split: 0.4, shadow: [0.3, 0.35, 0.65], grain: 0.12, vignette: 0.35 } },
 ];
 
+// Independent display-referred profiles. Curve values are shadow, midtone,
+// highlight offsets and black lift. Hue shifts are degrees for foliage and sky.
+function stock(id, name, curve, saturation, temp, grain, hues, shadows, lights, options = {}) {
+  const swatch = options.mono ? 'linear-gradient(145deg,#eee,#222)'
+    : 'linear-gradient(145deg,' + [lights, shadows].map((tone,i) =>
+      'rgb(' + tone.map(v=>Math.round((i?75:210)+v*650)).join(',') + ')').join(',') + ')';
+  return {id, name, swatch, p:{curve, saturation, temp, grain, hues, shadows, lights,
+    vignette:.055, ...options}};
+}
+function bw(id,name,curve,grain,weights) {
+  return stock(id,name,curve,1,0,grain,[0,0,0],[0,0,0],[0,0,0],{mono:1,weights});
+}
+
+export const FILM_GROUPS = {
+  Instant: FILMS.slice(),
+  Fujifilm: [
+    stock('classic-chrome','Classic Chrome',[-.047,-.012,.009,.009],.76,.01,.023,[10,-12,.12],[-.018,.009,.025],[.015,.005,-.019]),
+    stock('classic-neg','Classic Neg.',[-.073,.006,.042,.012],.85,.04,.033,[17,-14,.17],[-.041,.018,.012],[.048,-.008,-.024]),
+    stock('nostalgic-neg','Nostalgic Neg.',[-.025,.043,.028,.025],1.02,.09,.029,[-7,-7,.04],[-.019,.004,.031],[.051,.013,-.055]),
+    stock('reala-ace','REALA ACE',[-.037,.013,.025,.002],.96,0,.018,[4,-4,.03],[-.009,.005,.012],[.007,.003,-.008]),
+    stock('provia','PROVIA',[-.014,.005,.018,0],1.06,0,.016,[0,2,0],[0,0,.005],[.004,0,-.003]),
+    stock('velvia','Velvia',[-.064,-.008,.035,0],1.38,.02,.021,[6,7,-.19],[.003,-.012,.026],[.016,-.01,.002]),
+    stock('astia','ASTIA',[-.016,.036,.009,.008],1.14,.05,.015,[1,4,-.17],[-.005,.004,.015],[.012,.003,-.012]),
+    stock('pro-neg-std','PRO Neg. Std',[.026,.016,-.028,.013],.86,.04,.014,[-6,-2,.075],[.003,0,.007],[.013,.002,-.004]),
+    stock('eterna','ETERNA',[.044,.008,-.055,.041],.68,.005,.019,[8,-9,.055],[-.021,.009,.019],[.018,.009,-.015]),
+    bw('acros','ACROS',[-.06,.021,.038,.002],.064,[.28,.61,.11]),
+  ],
+  Analogue: [
+    stock('portra400','Portra 400',[.013,.044,-.008,.026],.88,.095,.046,[5,-10,.08],[-.013,.014,.012],[.029,.003,-.012]),
+    stock('gold200','Gold 200',[-.024,.026,.021,.017],1.13,.18,.055,[-13,-9,.02],[.016,.009,-.019],[.044,.024,-.052]),
+    stock('ultramax400','UltraMax 400',[-.052,.012,.035,.007],1.24,.055,.072,[-4,4,-.075],[-.021,-.002,.039],[.028,.008,-.023]),
+    stock('superia400','Superia 400',[-.045,.009,.026,.01],1.14,-.045,.063,[13,-10,.005],[-.034,.029,.019],[.031,-.017,.008]),
+    stock('c200','Fujicolor C200',[-.008,.018,.005,.019],1.03,.015,.048,[10,-13,.02],[-.022,.023,.006],[.008,.014,-.021]),
+    stock('800t','CineStill 800T',[-.035,.005,.022,.012],.94,-.37,.083,[8,-12,.14],[-.046,.014,.061],[.032,-.006,.003],{halation:1}),
+    bw('hp5','HP5 Plus',[.014,.021,-.006,.027],.104,[.31,.52,.17]),
+    bw('trix','Tri-X 400',[-.078,-.008,.055,.009],.117,[.34,.56,.10]),
+  ],
+};
+FILMS.push(...FILM_GROUPS.Fujifilm, ...FILM_GROUPS.Analogue);
+
 // Lens effects. `two` = needs two shots (1 double exposure, 2 half-frame).
 // `extra` ones come after the main dial positions.
 export const LENSES = [

@@ -1,7 +1,7 @@
 import { editCrop } from './reframe.js?v=51';
 import { drawThumbnail } from './numbered.js?v=51';
 import {
-  FORMATS, FORMAT_ORDER, PX_PER_MM, FILM_BASE, FILMS, LENSES, STYLES, MODES, GELS, BODIES, THEMES, DEVELOP_SPEEDS, byId,
+  FORMATS, FORMAT_ORDER, PX_PER_MM, FILM_BASE, FILMS, FILM_GROUPS, LENSES, STYLES, MODES, GELS, BODIES, THEMES, DEVELOP_SPEEDS, byId,
   VIDEO_MAX_SECONDS, STAMP_MODES, STAMP_POSITIONS, STAMP_FORMATS, DEFAULT_STAMP_FORMAT, STAMP_SCALE, DEFAULT_DEGREE,
 } from './presets.js?v=51';
 import { Renderer, cropFor } from './renderer.js?v=51';
@@ -64,6 +64,7 @@ let renderer = null;
 const camera = new Camera(video);
 let sourceKind = 'none';        // 'camera' | 'image' | 'none'
 let importCanvas = null;
+let libraryPrintFilm;
 let libraryPrintId = null;      // print made from this particular import
 let failedImport = false;
 const libraryActive = () => sourceKind === 'image' && !sample;
@@ -110,6 +111,8 @@ const fmt = () => FORMATS[state.format] || FORMATS.mini;
 const imgAspect = () => fmt().img[0] / fmt().img[1];
 const mode = () => byId(MODES, state.mode);
 const lens = () => byId(LENSES, state.lens);
+const filmGroup = () => Object.keys(FILM_GROUPS).find(key => has(FILM_GROUPS[key], state.film)) || 'Instant';
+const dialFilms = () => FILM_GROUPS[filmGroup()];
 const film = () => byId(FILMS, state.film);
 const degree = (id = state.lens) => clamp(state.degrees[id] ?? DEFAULT_DEGREE, 0, 1);
 // Double exposure (1) and half-frame (2) take two shots; videos ignore them.
@@ -528,7 +531,7 @@ async function storeShot(rec, photo, printNow = false) {
   // review could disappear before someone notices the storage failure.
   const stored = rec.id != null;
   failedImport = false;
-  if (libraryActive()) libraryPrintId = rec.id ?? null;
+  if (libraryActive()) { libraryPrintId = rec.id ?? null; libraryPrintFilm = rec.film; }
   if (stored && state.pack) { state.packLeft = Math.max(0, state.packLeft - 1); save(); }
   sessionSeed = Math.random();
   refreshAlbumButton();
@@ -1564,6 +1567,11 @@ class Dial {
     this.items = items;
     this.get = get; this.set = set; this.onTap = onTap; this.onSettle = onSettle;
     this.ringWidth = ringWidth; this.onRing = onRing;
+    this.setItems(items);
+    this._bind();
+  }
+  setItems(items) {
+    this.items = items;
     this.step = 360 / items.length;
     this.rot = 0;
     const marks = this.knob.querySelector('.marks');
@@ -1575,7 +1583,6 @@ class Dial {
       marks.appendChild(m);
     });
     this.sync(false);
-    this._bind();
   }
   index() { return Math.max(0, this.items.findIndex((x) => x.id === this.get())); }
   _apply() { this.knob.style.setProperty('--rot', this.rot.toFixed(2) + 'deg'); }
@@ -1762,7 +1769,7 @@ function openEffects(kind) {
   if (overlayStack.length || busy) return;
   hideReview();
   const isLens = kind === 'lens';
-  const items = isLens ? LENSES : FILMS;
+  let items = isLens ? LENSES : dialFilms();
   const picker = $('effects');
   const strip = $('effectStrip');
   const controls = picker.parentElement;
@@ -1775,21 +1782,50 @@ function openEffects(kind) {
   const { signal } = events;
   $('effectKind').textContent = isLens ? 'Lens' : 'Film';
   $('effectDegree').hidden = !isLens;
-  strip.replaceChildren();
-  const buttons = items.map((item, i) => {
-    const button = document.createElement('button');
-    button.className = 'effect-option';
-    button.dataset.id = item.id;
-    button.setAttribute('aria-label', item.name);
-    const thumb = document.createElement('span');
-    thumb.className = 'effect-thumb';
-    if (item.swatch) thumb.style.background = item.swatch;
-    else thumb.textContent = item.icon;
-    button.append(thumb, document.createTextNode(item.name));
-    button.addEventListener('click', () => jump(i), { signal });
-    strip.appendChild(button);
-    return button;
-  });
+  const groups = $('filmGroups');
+  groups.hidden = isLens;
+  let buttons;
+  function rebuildStrip() {
+    strip.replaceChildren();
+    buttons = items.map((item, i) => {
+      const button = document.createElement('button');
+      button.className = 'effect-option';
+      button.dataset.id = item.id;
+      button.setAttribute('aria-label', item.name);
+      const thumb = document.createElement('span');
+      thumb.className = 'effect-thumb';
+      if (item.swatch) thumb.style.background = item.swatch;
+      else thumb.textContent = item.icon;
+      button.append(thumb, document.createTextNode(item.name));
+      button.addEventListener('click', () => jump(i), { signal });
+      strip.appendChild(button);
+      return button;
+    });
+
+  }
+  rebuildStrip();
+  if (!isLens) {
+    const remembered = new Map();
+    groups.replaceChildren();
+    for (const [key, stocks] of Object.entries(FILM_GROUPS)) {
+      const tab = document.createElement('button');
+      tab.textContent = key;
+      tab.setAttribute('aria-pressed', String(items === stocks));
+      tab.addEventListener('click', () => {
+        if (items === stocks) return;
+        remembered.set(items, index);
+        items = stocks;
+        index = remembered.get(stocks) ?? 0;
+        setFilm(items[index].id);
+        for (const other of groups.children) other.setAttribute('aria-pressed', String(other === tab));
+        rebuildStrip();
+        updateSelection();
+        jump(index);
+        queuePreviews();
+      }, {signal});
+      groups.append(tab);
+    }
+  }
 
   function updateSelection() {
     const item = items[index];
@@ -1859,7 +1895,7 @@ function openEffects(kind) {
   $('effectDone').addEventListener('click', closeTopOverlay, { signal });
   $('effectScrim').addEventListener('click', closeTopOverlay, { signal });
   picker.addEventListener('keydown', e => {
-    if (e.target.tagName === 'INPUT') return;
+    if (e.target.tagName === 'INPUT' || groups.contains(e.target)) return;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       jump(index + (e.key === 'ArrowRight' ? 1 : -1));
@@ -1984,6 +2020,10 @@ function bindThumbwheel() {
 
 // ---------------- Screen display & controls state ----------------
 function updateUI() {
+  if (libraryActive() && libraryPrintId != null && libraryPrintFilm !== state.film) {
+    libraryPrintId = null;
+    pending = null;
+  }
   previewDirty = true;
   const flash = resolvedFlash();
   $('flashLabel').textContent = flash === 'auto' ? 'A' : flash.toUpperCase();
@@ -2015,7 +2055,8 @@ function updateUI() {
   $('lensDial').classList.toggle('no-degree', noDeg);
   $('lensDial').setAttribute('aria-valuetext', `${l.name}, degree ${noDeg ? 'not used' : Math.round(deg * 100) + '%'}`);
   if (lensDial) lensDial.sync();
-  if (filmDial) filmDial.sync();
+  if (filmDial && filmDial.items !== dialFilms()) filmDial.setItems(dialFilms());
+  else if (filmDial) filmDial.sync();
   $('expLabel').textContent = state.exposure ? Math.abs(state.exposure).toFixed(1) : '0';
   $('expLabel').parentElement.firstChild.textContent = state.exposure > 0 ? '+' : state.exposure < 0 ? '−' : '±';
   $('thumbwheel').setAttribute('aria-valuenow', state.exposure);
@@ -2684,7 +2725,7 @@ async function boot() {
     ringWidth: 15, onRing: true,
   });
   filmDial = new Dial($('filmDial'), {
-    items: FILMS, get: () => state.film, set: (id) => setFilm(id),
+    items: dialFilms(), get: () => state.film, set: (id) => setFilm(id),
     onTap: () => { playClick(); openEffects('film'); },
   });
   fitFinder();

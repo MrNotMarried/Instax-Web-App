@@ -47,6 +47,9 @@ uniform float u_fade;
 uniform float u_sepia;
 uniform float u_mono;
 uniform float u_grain;
+uniform float u_profile, u_halation;
+uniform vec4 u_curve;
+uniform vec3 u_hues, u_shadows, u_lights, u_weights;
 uniform float u_vignette;
 uniform float u_split;
 uniform float u_canvas;
@@ -200,6 +203,16 @@ void main() {
     col = screenB(col, (g1 * vec3(1.0, 0.35, 0.6) + g2 * vec3(0.3, 0.7, 1.0)) * 0.22 * d);
   }
 
+  // Red scatter around bright sources on tungsten stock.
+  if (u_halation > .5) {
+    float glow = 0.0;
+    for (int i=0; i<12; i++) {
+      float a = float(i)*2.4;
+      vec2 delta = vec2(cos(a),sin(a)*aspect)*(.003+.0016*float(i));
+      glow += smoothstep(.79,.99,luma(srcAt(uv+delta)));
+    }
+    col += vec3(.40,.051,.019)*(glow/12.0)*(1.0-smoothstep(.55,.94,luma(col)));
+  }
   // ---- Colour pipeline ----
   col *= exp2(u_exposure);
   col.r *= 1.0 + u_temp * 0.22 + u_tint * 0.05;
@@ -223,7 +236,27 @@ void main() {
   col = clamp(mix(lin, mix(col, sc, clamp(u_contrast - 1.0, 0.0, 1.0)), 0.5), 0.0, 1.0);
 
   float l = luma(col);
-  col = clamp(mix(vec3(l), col, u_saturation), 0.0, 1.0);
+  if (u_profile > 0.5) {
+    // Separate dye response for warm skin, foliage and blue skies.
+    vec3 h = rgb2hsv(col);
+    float green = 1.0 - smoothstep(.0,.20,abs(h.x-.315));
+    float blue = 1.0 - smoothstep(.0,.165,abs(h.x-.586));
+    float skin = (1.0-smoothstep(.018,.095,abs(h.x-.075))) * smoothstep(.16,.51,h.z);
+    h.x = fract(h.x + dot(vec2(green,blue),u_hues.xy)/360.0);
+    col = hsv2rgb(h);
+    float y = u_mono > .5 ? dot(col,u_weights) : luma(col);
+    float t = 2.0*y-1.0;
+    float mid = max(0.0,1.0-t*t);
+    float low = mid*max(-t,0.0)*2.6;
+    float high = mid*max(t,0.0)*2.6;
+    float value = y + dot(u_curve,vec4(low,mid*mid,high,(1.0-y)*(1.0-y)));
+    float sat = u_saturation + skin*u_hues.z;
+    vec3 tint = u_shadows*low + u_lights*high;
+    col = vec3(value) + (col-vec3(y))*sat + tint;
+    if (u_mono > .5) col = vec3(value);
+    col = clamp(col,0.0,1.0);
+  }
+  else col = clamp(mix(vec3(l), col, u_saturation), 0.0, 1.0);
 
   if (isLens(6.0)) {                // partial colour
     vec3 hsv = rgb2hsv(col);
@@ -296,7 +329,7 @@ void main() {
   float density = 1.0 - smoothstep(0.0, 0.46, luma(col));
   float colour = 1.0 - max(u_mono, monoMask);
   col = 0.038 + 0.95 * col;
-  col += colour * density * vec3(-0.009, 0.018, 0.022);
+  col += (1.0-u_profile) * colour * density * vec3(-0.009, 0.018, 0.022);
   col *= lensShade;
 
   // Canvas film: woven texture.
@@ -427,6 +460,15 @@ export class Renderer {
     f1('u_sepia', p.sepia);
     f1('u_mono', p.mono);
     f1('u_grain', p.grain);
+    f1('u_profile', p.curve ? 1 : 0);
+    f1('u_halation', p.halation || 0);
+    if (p.curve) {
+      gl.uniform4fv(u.u_curve,p.curve);
+      gl.uniform3fv(u.u_hues,p.hues);
+      gl.uniform3fv(u.u_shadows,p.shadows);
+      gl.uniform3fv(u.u_lights,p.lights);
+      if (p.weights) gl.uniform3fv(u.u_weights,p.weights);
+    }
     f1('u_vignette', p.vignette);
     f1('u_split', p.split);
     f1('u_canvas', p.canvas || 0);
