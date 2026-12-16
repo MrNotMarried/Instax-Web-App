@@ -1,18 +1,18 @@
-import { editCrop } from './reframe.js';
-import { drawThumbnail } from './numbered.js';
+import { editCrop } from './reframe.js?v=51';
+import { drawThumbnail } from './numbered.js?v=51';
 import {
   FORMATS, FORMAT_ORDER, PX_PER_MM, FILM_BASE, FILMS, LENSES, STYLES, MODES, GELS, BODIES, THEMES, DEVELOP_SPEEDS, byId,
   VIDEO_MAX_SECONDS, STAMP_MODES, STAMP_POSITIONS, STAMP_FORMATS, DEFAULT_STAMP_FORMAT, STAMP_SCALE, DEFAULT_DEGREE,
-} from './presets.js';
-import { Renderer, cropFor } from './renderer.js';
-import { Camera } from './camera.js';
+} from './presets.js?v=51';
+import { Renderer, cropFor } from './renderer.js?v=51';
+import { Camera } from './camera.js?v=51';
 import {
   composePrint, geometry, photoWindow, photoWindowFrac, FRAMES, canvasToBlob, printToBlob, isInstantPrint, ensureFonts, captionFontName, setCaptionFont, formatStamp, stampOf, drawSevenSeg, sevenSegWidth,
-} from './print.js';
-import { ClipRecorder, renderVideoPrint, videoSupported, extFor } from './video.js';
-import { album } from './album.js';
-import { bindZine } from './zine.js';
-import { sound, unlockAudio, playShutter, playMotor, playBeep, playClick } from './sound.js';
+} from './print.js?v=51';
+import { ClipRecorder, renderVideoPrint, videoSupported, extFor } from './video.js?v=51';
+import { album } from './album.js?v=51';
+import { bindZine } from './zine.js?v=51';
+import { sound, unlockAudio, playShutter, playMotor, playBeep, playClick } from './sound.js?v=51';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -2697,4 +2697,4 @@ async function boot() {
   else await loadSample();
 }
 
-boot();
+export const ready = boot();

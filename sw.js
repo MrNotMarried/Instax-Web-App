@@ -1,5 +1,5 @@
 // Service worker: cache-first app shell so the camera works offline.
-const VERSION = 'pocket-instant-v50';
+const VERSION = 'pocket-instant-v51';
 // Older Android installs can request icon paths from the original manifest.
 // Share the new cached PNGs so those requests never retrieve old HTTP cache entries.
 const LEGACY_ICONS = new Map([
@@ -72,7 +72,7 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map(path => new Request(path, { cache: 'reload' })))).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map(path => new Request(/\.(js|css)$/.test(path) ? path + '?v=51' : path, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -92,8 +92,15 @@ self.addEventListener('fetch', (e) => {
   // Android checks the original manifest URL for installed app updates.
   // Revalidate it even when an older copy already exists in Cache Storage.
   const manifest = path === 'manifest.webmanifest';
-  if (manifest || (req.mode === 'navigate' && (path === '' || path === 'index.html'))) {
-    const key = manifest ? './manifest.webmanifest' : './index.html';
+  // Serve the HTML installed with these modules, even on a stalled connection.
+  // The browser checks for a new worker independently on navigation.
+  if (req.mode === 'navigate' && (path === '' || path === 'index.html')) {
+    e.respondWith(caches.open(VERSION).then(cache => cache.match('./index.html'))
+      .catch(() => undefined).then(hit => hit || fetch(req)));
+    return;
+  }
+  if (manifest) {
+    const key = './manifest.webmanifest';
     e.respondWith((async () => {
       const cache = await caches.open(VERSION);
       let response;

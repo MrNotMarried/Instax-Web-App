@@ -1,4 +1,4 @@
-import { printStock } from './stock.js';
+import { printStock } from './stock.js?v=51';
 const sheets = new Map();
 // Enclosed negative spaces, in 200-unit local coordinates on the original
 // sheets. Seed only these regions so white clothing and highlights survive.

@@ -1,9 +1,9 @@
-import { cropBox, editCrop } from './reframe.js';
-import { composePrint, photoWindow, canvasToBlob } from './print.js';
-import { galleryDraft } from './album.js';
-import { bindCovers } from './zine-covers.js';
-import { bindSocial } from './zine-social.js';
-import { zinePDF } from './zine-pdf.js';
+import { cropBox, editCrop } from './reframe.js?v=51';
+import { composePrint, photoWindow, canvasToBlob } from './print.js?v=51';
+import { galleryDraft } from './album.js?v=51';
+import { bindCovers } from './zine-covers.js?v=51';
+import { bindSocial } from './zine-social.js?v=51';
+import { zinePDF } from './zine-pdf.js?v=51';
 
 const $ = id => document.getElementById(id);
 const draftKey = 'pocket-instant-zine';

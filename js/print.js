@@ -1,24 +1,24 @@
-import { cropBox, whole } from './reframe.js';
-import { music, musicNote } from './music.js';
-import { passports, passportNote } from './passport.js';
-import { printStock } from './stock.js';
+import { cropBox, whole } from './reframe.js?v=51';
+import { music, musicNote } from './music.js?v=51';
+import { passports, passportNote } from './passport.js?v=51';
+import { printStock } from './stock.js?v=51';
 // Composes the final instant print: frame, photo, date imprint and handwritten caption.
-import { india, drawIndia, drawNote } from './india.js';
-import { nashik } from './nashik.js';
-import { wrapped } from './wrapped.js';
-import { doomsday } from './doomsday.js';
-import { newyear } from './newyear.js';
-import { wedding } from './wedding.js';
-import { concert } from './concert.js';
-import { cinema } from './cinema.js';
-import { dump } from './dump.js';
-import { meme } from './meme.js';
-import { y2k } from './y2k.js';
-import { cafe } from './cafe.js';
-import { racing } from './racing.js';
-import { football } from './football.js';
-import { food, foodReview, reviewPaper, reviewNote } from './food.js';
-import { FORMATS, PX_PER_MM, DEFAULT_STAMP_FORMAT, STAMP_SCALE } from './presets.js';
+import { india, drawIndia, drawNote } from './india.js?v=51';
+import { nashik } from './nashik.js?v=51';
+import { wrapped } from './wrapped.js?v=51';
+import { doomsday } from './doomsday.js?v=51';
+import { newyear } from './newyear.js?v=51';
+import { wedding } from './wedding.js?v=51';
+import { concert } from './concert.js?v=51';
+import { cinema } from './cinema.js?v=51';
+import { dump } from './dump.js?v=51';
+import { meme } from './meme.js?v=51';
+import { y2k } from './y2k.js?v=51';
+import { cafe } from './cafe.js?v=51';
+import { racing } from './racing.js?v=51';
+import { football } from './football.js?v=51';
+import { food, foodReview, reviewPaper, reviewNote } from './food.js?v=51';
+import { FORMATS, PX_PER_MM, DEFAULT_STAMP_FORMAT, STAMP_SCALE } from './presets.js?v=51';
 
 const CAPTION_FONT = '"Pocket Print 54", "Caveat", "Bradley Hand", "Segoe Print", "Marker Felt", "Comic Sans MS", cursive';
 

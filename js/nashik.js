@@ -1,4 +1,4 @@
-import { printStock } from './stock.js';
+import { printStock } from './stock.js?v=51';
 const src = new URL('../frames/nashik/art.png', import.meta.url).href;
 const title = new URL('../frames/nashik/title.png', import.meta.url).href;
 

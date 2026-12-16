@@ -1,4 +1,4 @@
-import { printStock } from './stock.js';
+import { printStock } from './stock.js?v=51';
 
 export const passports = [
   ['arrival','Arrival','#f6e8ca','#193d53','#a4382e'],

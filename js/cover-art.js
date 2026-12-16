@@ -1,5 +1,5 @@
-import { cropBox } from './reframe.js';
-import { geometry } from './print.js';
+import { cropBox } from './reframe.js?v=51';
+import { geometry } from './print.js?v=51';
 
 const W = 891, H = 1260;
 const serif = 'Georgia, "Liberation Serif", serif';

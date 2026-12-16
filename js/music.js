@@ -1,4 +1,4 @@
-import { printStock } from './stock.js';
+import { printStock } from './stock.js?v=51';
 
 export const music = [
   ['midnight','Midnight','#222033','#fff0d2','#ff968a'],

@@ -1,4 +1,4 @@
-import { drawPaper } from './numbered.js';
+import { drawPaper } from './numbered.js?v=51';
 
 const src = new URL('../frames/newyear/art.png', import.meta.url).href;
 export const newyear = [

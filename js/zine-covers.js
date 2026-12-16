@@ -1,7 +1,7 @@
-import { editCrop } from './reframe.js';
-import { canvasToBlob } from './print.js';
-import { galleryDraft } from './album.js';
-import { drawCover } from './cover-art.js';
+import { editCrop } from './reframe.js?v=51';
+import { canvasToBlob } from './print.js?v=51';
+import { galleryDraft } from './album.js?v=51';
+import { drawCover } from './cover-art.js?v=51';
 
 const $ = id => document.getElementById(id);
 const palette = {

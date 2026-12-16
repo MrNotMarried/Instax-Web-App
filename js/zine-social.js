@@ -1,5 +1,5 @@
-import { canvasToBlob } from './print.js';
-import { extFor } from './video.js';
+import { canvasToBlob } from './print.js?v=51';
+import { extFor } from './video.js?v=51';
 
 const $ = id => document.getElementById(id);
 const W = 1080, H = 1920, slideTime = 2000, endTime = 6000;

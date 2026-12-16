@@ -14,7 +14,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Instant">
-  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/app.css?v=51">
 </head>
 <body data-theme="black">
   <dialog id="cropDialog" aria-labelledby="cropTitle">
@@ -509,7 +509,7 @@
         <button class="btn primary wide" id="btnInstall" hidden>Install app</button>
         <p class="install-help" id="installHelp"></p>
       </div>
-      <p class="fine"><strong>Pocket Instant · v50</strong><br>Works offline once installed. Your photos and videos are saved only on this device.<br>Captions use Pocket Print 54, with Caveat (SIL Open Font License) as a fallback.</p>
+      <p class="fine"><strong>Pocket Instant · v51</strong><br>Works offline once installed. Your photos and videos are saved only on this device.<br>Captions use Pocket Print 54, with Caveat (SIL Open Font License) as a fallback.</p>
     </div>
   </section>
 
@@ -549,26 +549,27 @@
   <input type="file" id="fileInput" accept="image/*" hidden>
 
   <script type="module">
-    // An older worker can return old scripts alongside this new HTML.
-    // Wait for replacement only when migrating a previously cached camera.
-    async function start() {
-      const worker = navigator.serviceWorker;
-      if (worker && window.isSecureContext) {
-        try {
-          const previous = worker.controller;
-          if (previous && (await caches.keys()).some(key => /^pocket-instant-v(?:[1-9]|1[0-9]|2[0-5])$/.test(key))) {
-            worker.addEventListener('controllerchange', () => location.reload(), { once: true });
-            if (worker.controller !== previous) return location.reload();
-            const registration = await worker.register('sw.js');
-            await registration.update();
-            return;
-          }
-          worker.register('sw.js').catch(e => console.warn('SW registration failed', e));
-        } catch (e) { console.warn('Offline update unavailable', e); }
+    // Boot independently of service worker installation and network availability.
+    try {
+      if (navigator.serviceWorker && window.isSecureContext) {
+        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+          .then(reg => reg.update()).catch(error => console.warn('Offline update unavailable', error));
       }
-      await import('./js/main.js');
+    } catch (error) { console.warn('Offline storage unavailable', error); }
+    async function start() {
+      const app = await import('./js/main.js?v=51');
+      await app.ready;
     }
-    start();
+    start().catch(error => {
+      console.error('Camera startup failed', error);
+      const panel = document.createElement('dialog');
+      panel.style.cssText = 'margin:auto;padding:24px;border:0;border-radius:16px;background:#242320;color:#fff;max-width:85vw';
+      panel.innerHTML = '<h2>Pocket Instant</h2><p style="margin:16px 0">Couldn’t open the camera app. Connect to the internet and try again. Keep your site data to protect saved photos.</p><button class="btn primary">Try again</button>';
+      panel.querySelector('button').onclick = () => location.reload();
+      document.body.append(panel);
+      if (panel.showModal) panel.showModal();
+      else panel.setAttribute('open','');
+    });
   </script>
 </body>
 </html>

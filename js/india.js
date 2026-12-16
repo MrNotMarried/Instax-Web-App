@@ -1,5 +1,5 @@
-import { STAMP_SCALE } from './presets.js';
-import { printStock } from './stock.js';
+import { STAMP_SCALE } from './presets.js?v=51';
+import { printStock } from './stock.js?v=51';
 // Two columns of five watercolours. Keep each drawing at the same physical
 // scale across print sizes and reserve the adjacent paper for handwriting.
 const src = new URL('../frames/india/watercolours.png', import.meta.url).href;
