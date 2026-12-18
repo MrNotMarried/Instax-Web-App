@@ -1,5 +1,5 @@
 // Service worker: cache-first app shell so the camera works offline.
-const VERSION = 'pocket-instant-v58';
+const VERSION = 'pocket-instant-v62';
 // Older Android installs can request icon paths from the original manifest.
 // Share the new cached PNGs so those requests never retrieve old HTTP cache entries.
 const LEGACY_ICONS = new Map([
@@ -17,6 +17,8 @@ const SHELL = [
   './manifest.webmanifest',
   './css/app.css',
   './js/main.js',
+  './js/creator.js',
+  './js/creator-art.js',
   './js/presets.js',
   './js/renderer.js',
   './js/camera.js',
@@ -78,21 +80,42 @@ const SHELL = [
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(VERSION);
-    await cache.add(new Request('./index.html', {cache:'reload'}));
+    const page = await fetch('./index.html', {cache:'reload'});
+    const version = VERSION.split('-').at(-1);
+    if (!page.ok || !(await page.clone().text()).includes('Pocket Instant · ' + version + '<')) {
+      throw new Error('Incomplete update. Keep the last working camera.');
+    }
+    await cache.put('./index.html', page);
     await self.skipWaiting();
   })());
 });
 
+// All entry URLs can use the same cached HTML. The pathname selects recovery mode.
+const navigation = ['', 'index.html', 'camera.html', 'open52.html'];
+const extras = SHELL.filter(path => !navigation.includes(path.slice(2)))
+  .map(path => /\.(js|css)$/.test(path) ? path+'?v=51' : path);
 let warming;
+
+async function reportOffline(client) {
+  if (!client) return;
+  try {
+    const cache = await caches.open(VERSION);
+    const saved = new Set((await cache.keys()).map(req => req.url));
+    const has = path => saved.has(new URL(path, self.registration.scope).href);
+    client.postMessage({type:'offline-status', version:VERSION, camera:has('./index.html'),
+      missing:extras.filter(path => !has(path)).length, warming:!!warming});
+  } catch { client.postMessage({type:'offline-status', version:VERSION, camera:false}); }
+}
+
 self.addEventListener('message', event => {
+  if (event.data === 'offline-status') return event.waitUntil(reportOffline(event.source));
   if (event.data !== 'cache-extras') return;
   if (!warming) warming = (async () => {
     const cache = await caches.open(VERSION);
-    const pending = SHELL.filter(path => !['./','./index.html','./camera.html'].includes(path));
+    const pending = [...extras];
     async function download() {
       while (pending.length) {
-        const path = pending.shift();
-        const url = /\.(js|css)$/.test(path) ? path+'?v=51' : path;
+        const url = pending.shift();
         try {
           if (!await cache.match(url)) await cache.add(new Request(url,{cache:'reload'}));
         } catch { /* Retry missing extras on the next online launch. */ }
@@ -100,7 +123,10 @@ self.addEventListener('message', event => {
     }
     await Promise.all(Array.from({length:4},download));
   })().finally(() => { warming = null; });
-  event.waitUntil(warming);
+  event.waitUntil(warming.catch(() => {}).then(async () => {
+    const tabs = await self.clients.matchAll({type:'window'});
+    await Promise.all(tabs.map(reportOffline));
+  }));
 });
 
 self.addEventListener('activate', (e) => {
@@ -121,7 +147,7 @@ self.addEventListener('fetch', (e) => {
   // Revalidate it even when an older copy already exists in Cache Storage.
   const manifest = path === 'manifest.webmanifest';
   // Revalidate the self-contained homepage. Bound the wait on slow networks.
-  if (req.mode === 'navigate' && ['', 'index.html', 'camera.html'].includes(path)) {
+  if (req.mode === 'navigate' && navigation.includes(path)) {
     e.respondWith((async () => {
       const saved = await caches.match('./index.html',{cacheName:VERSION}).catch(() => null);
       const controller = new AbortController();

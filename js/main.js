@@ -1,3 +1,4 @@
+import { bindCreator, MAX_CREATOR_PHOTOS } from './creator.js?v=51';
 import { bindMediaSave, printFile } from './media-save.js?v=51';
 import { editCrop } from './reframe.js?v=51';
 import { drawThumbnail } from './numbered.js?v=51';
@@ -923,16 +924,59 @@ function markActive(container, id) {
   }
 }
 
+const frameById = new Map(FRAMES.map(f => [f.id, f]));
+const collectionFor = id => frameById.get(id)?.collection || 'Classic';
+for (const key of ['favourites','recentFrames']) {
+  state[key] = Array.isArray(state[key]) ? state[key].filter(id => frameById.has(id)) : [];
+}
+
+function rememberFrame(id) {
+  if (!frameById.has(id)) return;
+  state.recentFrames = [id, ...state.recentFrames.filter(value => value !== id)].slice(0, 8);
+  save();
+}
+
+function updateFramePicker() {
+  const picker = $('frameCollection'), star = $('starFrame');
+  const previous = picker.value, id = current.rec.frame;
+  const starred = state.favourites.includes(id);
+  star.setAttribute('aria-pressed', String(starred));
+  star.title = (starred ? 'Remove from favourites' : 'Add to favourites') + ' · ' + (frameById.get(id)?.name || 'Classic');
+  star.setAttribute('aria-label', star.title);
+  const lists = [
+    ['Favourites', state.favourites], ['Recently used', state.recentFrames]
+  ];
+  for (const [label, ids] of lists) {
+    const opt = Array.from(picker.options).find(o => o.value === label);
+    opt.disabled = opt.hidden = !ids.length;
+  }
+  if (lists.some(([label, ids]) => previous === label && !ids.length)) picker.value = collectionFor(id);
+}
+
 function buildPrintStrips() {
   const strip = $('frameStrip');
   strip.innerHTML = '';
   const picker = $('frameCollection');
   const collection = f => f.collection || 'Classic';
   const names = new Set(FRAMES.map(collection));
-  picker.replaceChildren(...Array.from(names, name => new Option(name, name)));
+  picker.replaceChildren(...['Favourites','Recently used',...names].map(name => new Option(name, name)));
+  $('starFrame').onclick = () => {
+    if (!current) return;
+    const id = current.rec.frame;
+    const remove = state.favourites.includes(id);
+    state.favourites = remove ? state.favourites.filter(v => v !== id) : [id, ...state.favourites];
+    save();
+    const viewing = picker.value === 'Favourites';
+    updateFramePicker();
+    if (viewing) picker.onchange();
+    toast(remove ? 'Removed from favourites' : 'Added to favourites', 1300);
+  };
   picker.onchange = () => {
+    const ids = picker.value === 'Favourites' ? state.favourites
+      : picker.value === 'Recently used' ? state.recentFrames : null;
     for (const button of strip.children) {
-      button.hidden = button.dataset.collection !== picker.value;
+      button.hidden = ids ? !ids.includes(button.dataset.id) : button.dataset.collection !== picker.value;
+      button.style.order = ids ? String(ids.indexOf(button.dataset.id)) : '';
       if (button.hidden) continue;
       const icon = button.querySelector('canvas');
       if (!icon || icon.dataset.loaded) continue;
@@ -968,7 +1012,9 @@ function buildPrintStrips() {
     b.addEventListener('click', () => {
       if (!current) return;
       current.rec.frame = f.id;
-      state.frame = f.id; save();
+      state.frame = f.id;
+      rememberFrame(f.id);
+      updateFramePicker();
       markActive(strip, f.id);
       layoutPrint();
       finishDevelop();
@@ -1029,7 +1075,8 @@ async function renderEdit() {
 function syncPrintTools(rec) {
   markActive($('frameStrip'), rec.frame);
   const picker = $('frameCollection');
-  picker.value = $('frameStrip').querySelector('.active')?.dataset.collection || 'Classic';
+  updateFramePicker();
+  picker.value = collectionFor(rec.frame);
   picker.onchange();
   $('captionInput').value = rec.caption || '';
 
@@ -1042,6 +1089,7 @@ async function openPrint(rec, opts = {}) {
   setPrintImage(rec.print);
   current.thumb = URL.createObjectURL(rec.photo);
   $('frameStrip').style.setProperty('--thumb', `url("${current.thumb}")`);
+  if (!opts.fromAlbum) rememberFrame(rec.frame);
   syncPrintTools(rec);
   $('btnDelete').hidden = !opts.fromAlbum;
   $('reframePrint').hidden = rec.type === 'video';
@@ -1067,6 +1115,7 @@ function setupPrintVideo(cur) {
   v.hidden = true;
   $('printOverlay').hidden = true;
   $('btnPrintSound').hidden = !isVideo;
+  $('btnCreate').hidden = isVideo;
   $('btnDownload').lastChild.textContent = isVideo ? 'Save video' : 'Save';
   if (!isVideo) { v.removeAttribute('src'); v.load(); return; }
   cur.clipUrl = URL.createObjectURL(cur.rec.clip);
@@ -1114,8 +1163,13 @@ function onPrintClosed() {
   v.pause(); v.removeAttribute('src'); v.load(); v.hidden = true;
   $('printOverlay').hidden = true;
   if (current) for (const k of ['url', 'clipUrl', 'thumb']) if (current[k]) URL.revokeObjectURL(current[k]);
+  const print = current;
   current = null;
   if (!$('albumView').hidden) renderAlbum();
+  else if (print?.completed && !print.fromAlbum && print.rec.id != null && !state.installIntroSeen && !installed) {
+    if (state.firstPrintId == null) { state.firstPrintId = print.rec.id; save(); }
+    else if (state.firstPrintId !== print.rec.id) showInstallIntro();
+  }
 }
 
 function startDevelop(printCanvas) {
@@ -1213,10 +1267,12 @@ async function renderAlbumClip(rec, signal, progress) {
 
 const mediaSave = bindMediaSave({ isIOS, renderClip:renderAlbumClip, downloadBlob, toast });
 
+const openCreator = bindCreator({ pushOverlay, closeTopOverlay, mediaSave, blobToImage });
+
 function setActionsDisabled(on) {
   // A framed video takes real time to encode. Keep the frame and text
   // stable until this export finishes, and allow Back to leave the print.
-  for (const id of ['btnShare', 'btnDownload', 'btnDelete', 'captionTab']) $(id).disabled = on;
+  for (const id of ['btnShare', 'btnDownload', 'btnCreate', 'btnDelete', 'captionTab']) $(id).disabled = on;
   for (const el of document.querySelectorAll('.print-tools > :not(.print-actions), #captionRow')) el.inert = on;
 }
 
@@ -1417,6 +1473,11 @@ function syncSelection() {
   if (!selecting || !count) more.setAttribute('aria-expanded','false');
   const expanded = more.getAttribute('aria-expanded') === 'true';
   $('albumActions').hidden = !expanded;
+  const photosOnly = !visiblePrints.some(r => selectedPrints.has(r.id) && r.type === 'video');
+  $('albumCreate').hidden = !expanded || count > MAX_CREATOR_PHOTOS;
+  $('albumCreate').disabled = albumBusy || !photosOnly;
+  $('albumCreate').textContent = !photosOnly ? 'Select only photos to create' :
+    count > 1 ? 'Create collage' : 'Create with print';
   $('albumOrder').hidden = !expanded || count === items.length;
   const marked = Array.from(items, b=>selectedPrints.has(Number(b.dataset.id)));
   $('albumEarlier').disabled = albumBusy || !marked.some((v,i)=>v && marked[i-1]===false);
@@ -1475,7 +1536,7 @@ async function renderAlbum() {
   mediaSave.dismiss();
   $('albumMore').setAttribute('aria-expanded','false');
   $('albumHeader').hidden = false;
-  $('albumTools').hidden = $('albumOrder').hidden = $('albumManage').hidden = $('albumActions').hidden = true;
+  $('albumCreate').hidden = $('albumTools').hidden = $('albumOrder').hidden = $('albumManage').hidden = $('albumActions').hidden = true;
   albumUrls.forEach((u) => URL.revokeObjectURL(u));
   albumUrls = [];
   const grid = $('albumGrid');
@@ -1758,9 +1819,9 @@ function optGrid(parent, list, { isActive, onPick, sw, swStyle, sub, wide }) {
     if (sb) { const sm = document.createElement('small'); sm.textContent = sb; n.appendChild(sm); }
     b.append(s, n);
     b.addEventListener('click', () => {
-      const i = Array.from(parent.querySelectorAll('.opt')).indexOf(b);
+      const i = Array.from($('sheetBody').querySelectorAll('.opt')).indexOf(b);
       playClick(); haptic(8); onPick(it); renderSheet();
-      parent.querySelectorAll('.opt')[i]?.focus({ preventScroll: true });
+      $('sheetBody').querySelectorAll('.opt')[i]?.focus({ preventScroll: true });
     });
     grid.appendChild(b);
   }
@@ -1976,16 +2037,30 @@ function applyBody(b) {
 }
 
 function openMenu() {
+  const expanded = new Set();
   openSheet('Menu', (body) => {
     secTitle(body, 'Shooting mode');
     optGrid(body, MODES, { isActive: (m) => m.id === state.mode, onPick: (m) => setMode(m.id) });
-    secTitle(body, 'Print layout');
-    optGrid(body, STYLES, { isActive: (s) => s.id === state.style, onPick: (s) => { state.style = s.id; save(); updateUI(); } });
-    secTitle(body, 'Exposure & lens');
     exposureSlider(body);
     if (state.lens !== 'normal') degreeSlider(body);
-    secTitle(body, 'Flash colour gel');
-    optGrid(body, GELS, {
+    const group = (title, value) => {
+      const panel = document.createElement('details');
+      panel.className = 'camera-details';
+      panel.open = expanded.has(title);
+      const summary = document.createElement('summary');
+      summary.textContent = title;
+      const currentValue = document.createElement('span');
+      currentValue.textContent = value;
+      summary.append(currentValue);
+      panel.append(summary);
+      panel.ontoggle = () => {
+        if (panel.isConnected) panel.open ? expanded.add(title) : expanded.delete(title);
+      };
+      body.append(panel);
+      return panel;
+    };
+    optGrid(group('Print layout', byId(STYLES, state.style).name), STYLES, { isActive: (s) => s.id === state.style, onPick: (s) => { state.style = s.id; save(); updateUI(); } });
+    optGrid(group('Flash colour', byId(GELS, state.gel).name), GELS, {
       isActive: (g) => g.id === state.gel,
       onPick: (g) => {
         state.gel = g.id; save(); updateUI();
@@ -1994,14 +2069,20 @@ function openMenu() {
       sw: (g) => (g.id === 'none' ? '∅' : ''),
       swStyle: (g) => (g.id === 'none' ? null : { background: `radial-gradient(circle at 35% 30%, #fff, ${g.css} 60%)` }),
     });
-    secTitle(body, 'Camera presets');
-    optGrid(body, BODIES, { isActive: (b) => b.id === state.body, onPick: applyBody, sw: (b) => b.name, sub: (b) => b.desc, wide: true });
-    secTitle(body, 'More');
+    optGrid(group('Camera presets', byId(BODIES, state.body)?.name || ''), BODIES, { isActive: (b) => b.id === state.body, onPick: applyBody, sw: (b) => b.name, sub: (b) => b.desc, wide: true });
     const row = document.createElement('div');
     row.className = 'menu-row';
     const mk = (text, fn) => { const b = document.createElement('button'); b.className = 'btn ghost'; b.textContent = text; b.addEventListener('click', fn); row.appendChild(b); };
-    mk('Print a photo from your library', () => { closeTopOverlay(); setTimeout(pickFile, 50); });
-    mk('Settings', () => { closeTopOverlay(); setTimeout(openSettings, 50); });
+    // Run the picker in the tap. Settings must wait for this menu's history entry to close.
+    mk('Import photo', () => { pickFile(); closeTopOverlay(); });
+    mk('Settings', () => {
+      const menu = overlayStack.at(-1);
+      if (menu?.el !== $('sheet') || menu.closing) return;
+      menu.closing = true;
+      const cleanup = menu.onClose;
+      menu.onClose = () => { cleanup?.(); openSettings(); };
+      closeTopOverlay();
+    });
     body.appendChild(row);
   });
 }
@@ -2060,7 +2141,8 @@ function updateUI() {
   $('fmtGlyph').className = 'fmt-glyph ' + state.format;
   const isVideo = state.capture === 'video';
   $('btnCapture').querySelector('use').setAttribute('href', isVideo ? '#i-video' : '#i-camera');
-  $('captureLabel').textContent = isVideo ? 'VIDEO' : '';
+  $('captureLabel').textContent = isVideo ? 'VIDEO' : 'PHOTO';
+  $('btnCapture').setAttribute('aria-label', isVideo ? 'Switch to photo' : 'Switch to video');
   $('useCamera').hidden = sourceKind !== 'image';
   $('btnFlip').hidden = sourceKind !== 'camera';
   $('btnTimer').setAttribute('aria-label', 'Self-timer ' + (state.timer ? state.timer + ' seconds' : 'off'));
@@ -2290,6 +2372,7 @@ function syncSettings() {
   for (const [id, key] of [['stampSeg', 'stamp'], ['stampPosSeg', 'stampPos'], ['stampFmtSeg', 'stampFmt']]) {
     markActive($(id), state[key]);
   }
+  $('stampDetails').hidden = state.stamp === 'off';
   $('setAutoPrint').checked = state.autoPrint;
   $('setPack').checked = state.pack;
   $('setVideoSound').checked = state.videoSound;
@@ -2424,6 +2507,10 @@ function bindEvents() {
     syncSelection();
     $(selecting ? 'cancelSelection' : 'selectPrints').focus({preventScroll:true});
   };
+  $('albumCreate').onclick = () => {
+    const prints = orderedAlbum([...visiblePrints]).filter(rec => selectedPrints.has(rec.id));
+    if (!albumBusy && prints.length) openCreator(prints);
+  };
   $('albumMore').onclick = () => {
     const more = $('albumMore');
     more.setAttribute('aria-expanded', String(more.getAttribute('aria-expanded') !== 'true'));
@@ -2555,9 +2642,24 @@ function bindEvents() {
     syncPrintSound();
     if (v.paused) v.play().catch(() => {});
   });
+  $('btnCreate').onclick = async () => {
+    const cur = current;
+    if (!cur || cur.rec.type === 'video' || cur.saving || cur.creating) return;
+    cur.creating = true;
+    try {
+      finishDevelop();
+      if (cur.rendering) await waitForEdits(cur);
+      if (current !== cur || overlayStack.at(-1)?.el !== $('printView')) return;
+      if (cur.renderFailed) return toast('Edit unavailable. Choose the frame again.');
+      openCreator([cur.rec]);
+    } finally { cur.creating = false; }
+  };
   $('btnShare').addEventListener('click', () => savePrint(true));
   $('btnDownload').addEventListener('click', () => savePrint());
-  $('btnDone').addEventListener('click', closeTopOverlay);
+  $('btnDone').addEventListener('click', () => {
+    if (current) current.completed = true;
+    closeTopOverlay();
+  });
   $('reframePrint').onclick = async () => {
     const cur = current;
     if (!cur || cur.exporting || cur.rec.type === 'video') return;
@@ -2657,7 +2759,7 @@ function bindEvents() {
   window.addEventListener('keydown', (e) => {
     if ($('saveDialog').open || $('cropDialog').open || $('momentEditor').open || $('songEditor').open || $('tripEditor').open || $('foodEditor').open || installIntro.open || $('largeCover').open) return;
     if (e.key === 'Escape' && e.target.tagName !== 'SELECT') {
-      if (selecting && !$('albumView').hidden) {
+      if (selecting && overlayStack.at(-1)?.el === $('albumView')) {
         if (!$('albumActions').hidden) $('albumMore').click();
         else $('cancelSelection').click();
       } else if (overlayStack.length) closeTopOverlay();
@@ -2716,6 +2818,25 @@ async function requestPersistence() {
 }
 
 const mb = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.max(0.1, b / 1e6).toFixed(1) + ' MB');
+// Some private or embedded browsers throw on access to serviceWorker.
+const workers = (() => { try { return navigator.serviceWorker; } catch { return null; } })();
+function checkOffline() {
+  const worker = workers?.controller;
+  $('offlineInfo').textContent = worker ? 'Checking offline access…' : 'Offline access is not ready yet.';
+  worker?.postMessage('offline-status');
+}
+
+workers?.addEventListener('controllerchange', checkOffline);
+workers?.addEventListener('message', event => {
+  const data = event.data;
+  if (data?.type !== 'offline-status' || event.source !== workers.controller) return;
+  const el = $('offlineInfo');
+  if (!data.camera) el.textContent = 'Offline access unavailable. Reopen while connected.';
+  else if (!data.missing) el.textContent = 'Camera and frames ready offline ✓';
+  else if (data.warming) el.textContent = 'Camera ready offline. Downloading frames and fonts…';
+  else el.textContent = 'Camera ready offline. Reconnect to finish downloading extras.';
+});
+
 async function updateStorageInfo() {
   const el = $('storageInfo');
   const parts = [];
@@ -2730,10 +2851,10 @@ async function updateStorageInfo() {
       parts.push(`Using ${mb(e.usage || 0)} of ${mb(e.quota || 0)} available.`);
     }
     if (navigator.storage && navigator.storage.persisted) {
-      parts.push((await navigator.storage.persisted()) ? 'Protected from automatic clean-up ✓' : 'Tip: install the app to protect your album from automatic clean-up.');
+      parts.push((await navigator.storage.persisted()) ? 'Protected from automatic clean-up ✓' : 'Your browser may clear local storage when space runs low.');
     }
   } catch {}
-  parts.push(navigator.serviceWorker && navigator.serviceWorker.controller ? 'Works offline ✓' : 'Offline mode will be ready next time you open the app.');
+  checkOffline();
   el.textContent = parts.join(' ');
 }
 
@@ -2782,7 +2903,7 @@ async function boot() {
   if (installed) {
     if (!state.installIntroSeen) { state.installIntroSeen = true; save(); }
     requestPersistence();
-  } else showInstallIntro();
+  }
   // Never block the first visit on a device permission prompt.
   let granted = false;
   try { granted = (await navigator.permissions.query({ name: 'camera' })).state === 'granted'; } catch {}

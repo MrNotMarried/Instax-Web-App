@@ -42,7 +42,12 @@ export function playShutter() {
   });
 }
 
-export function playMotor(duration = 1.4) {
+// Route the same camera motor into the video encoder without opening a microphone.
+export function motorOutput() {
+  return sound.enabled ? ac()?.createMediaStreamDestination?.() : null;
+}
+
+export function playMotor(duration = 1.4, output) {
   if (!sound.enabled) return;
   const a = ac(); if (!a) return;
   const t = a.currentTime;
@@ -61,7 +66,7 @@ export function playMotor(duration = 1.4) {
   g.gain.exponentialRampToValueAtTime(0.12, t + 0.08);
   g.gain.setValueAtTime(0.12, t + duration - 0.15);
   g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-  osc.connect(lp).connect(g).connect(a.destination);
+  osc.connect(lp).connect(g).connect(output || a.destination);
   osc.start(t); lfo.start(t);
   osc.stop(t + duration); lfo.stop(t + duration);
   return () => {

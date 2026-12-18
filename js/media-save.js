@@ -220,6 +220,8 @@ export function bindMediaSave({ isIOS, renderClip, downloadBlob, toast }) {
   function checkDownloads(files) {
     dismiss();
     status.hidden = false;
+    status.querySelector('span').textContent = 'Check Downloads';
+    missing.textContent = 'Missing files?';
     missing.onclick = () => {
       const signal = start('Save individually');
       showIndividual(files, signal);
@@ -266,7 +268,17 @@ export function bindMediaSave({ isIOS, renderClip, downloadBlob, toast }) {
       }
     } catch (error) {
       if (signal.aborted) return;
-      if (!picked && error.name === 'AbortError') return dismiss();
+      if (!picked && error.name === 'AbortError') {
+        // Keep an already rendered batch available. A quick photo save returns to the album.
+        if (dialog.open) return;
+        dismiss();
+        status.hidden = false;
+        status.querySelector('span').textContent = 'No folder chosen';
+        missing.textContent = 'Download instead';
+        missing.onclick = () => downloadAll(files, start('Save files'));
+        statusTimer = setTimeout(clearStatus, 15000);
+        return;
+      }
       warn(saved + ' of ' + files.length + ' saved. Try another folder or download below.');
       downloads.hidden = false;
       showIndividual(files, signal);
@@ -326,7 +338,9 @@ export function bindMediaSave({ isIOS, renderClip, downloadBlob, toast }) {
       folder.onclick = () => saveFolder(files, signal);
       downloads.textContent = 'Download ' + count + ' files';
       downloads.onclick = () => downloadAll(files, signal);
-      downloads.hidden = useSheet || canPick;
+      downloads.hidden = useSheet;
+      downloads.classList.toggle('primary', !canPick);
+      downloads.classList.toggle('ghost', canPick);
       if (isIOS && !share && canShare) {
         hint.hidden = false;
         hint.textContent = photosCompatible ? 'Choose the save option in the next screen.' : 'WebM videos can be saved to Files.';

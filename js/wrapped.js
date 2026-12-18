@@ -16,4 +16,3 @@ export const wrapped = [
   collection: '2026 Wrapped', theme: '2026 / ' + String(i+1).padStart(2,'0'),
   col: i%5, row: Math.floor(i/5), clear: 280, drawPaper
 }));
-
