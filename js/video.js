@@ -7,9 +7,9 @@ export function videoSupported() {
 export function pickMime(withAudio) {
   if (typeof MediaRecorder === 'undefined') return '';
   const list = withAudio
-    ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
-    : ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
-  // H.264 MP4 first (best for Photos and sharing apps), then WebM, then any MP4.
+    ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+    : ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  // H.264 MP4 first (best for Photos and sharing apps), then WebM.
   for (const m of list) {
     try { if (MediaRecorder.isTypeSupported(m)) return m; } catch {}
   }
@@ -86,7 +86,8 @@ export class ClipRecorder {
  * recording the result in real time. Call it from a tap so the clip can play with sound.
  * @returns {Promise<{blob: Blob, mime: string}>}
  */
-export function renderVideoPrint({ clipUrl, overlay, rect, onProgress, filter }) {
+export async function renderVideoPrint({ clipUrl, overlay, rect, onProgress, filter, signal }) {
+  if (signal?.aborted) throw new DOMException('Cancelled','AbortError');
   const W = even(overlay.width), H = even(overlay.height);
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
@@ -109,53 +110,75 @@ export function renderVideoPrint({ clipUrl, overlay, rect, onProgress, filter })
     audioStream = dest.stream;
   } catch { v.muted = true; }
 
-  const playing = v.play().catch(() => { v.muted = true; return v.play(); });
+  let stream, rec, guard, stopTimer, raf, cancel;
+  try {
+    return await new Promise((resolve, reject) => {
+      cancel = () => reject(new DOMException('Cancelled','AbortError'));
+      signal?.addEventListener('abort', cancel, { once:true });
+      // The longest shot lasts eight seconds. Reject a stalled decoder or
+      // recorder so it cannot block the remaining items in the album.
+      guard = setTimeout(() => reject(new Error('Video timed out')), 16000);
+      v.onerror = () => reject(new Error('Clip playback failed'));
+      v.play().then(() => {
+        if (signal?.aborted) return;
+        v.pause();
+        v.currentTime = 0;
+        stream = cv.captureStream(30);
+        const hasAudio = !v.muted && audioStream && audioStream.getAudioTracks().length;
+        if (hasAudio) audioStream.getAudioTracks().forEach((t) => stream.addTrack(t));
+        const mime = pickMime(!!hasAudio);
+        rec = new MediaRecorder(stream, Object.assign({ videoBitsPerSecond: 6_000_000 }, mime ? { mimeType: mime } : {}));
+        const chunks = [];
+        rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
 
-  return playing.then(() => new Promise((resolve, reject) => {
+        const drawFrame = () => {
+          // The overlay's frame covers everything outside the rounded window.
+          ctx.fillStyle = '#000';
+          ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+          if (v.readyState >= 2 && v.videoWidth) {
+            const sa = v.videoWidth / v.videoHeight, ra = rect.w / rect.h;
+            let cw = v.videoWidth, ch = v.videoHeight;
+            if (sa > ra) cw = ch * ra; else ch = cw / ra;
+            if (filter) ctx.filter = filter;
+            ctx.drawImage(v, (v.videoWidth - cw) / 2, (v.videoHeight - ch) / 2, cw, ch, rect.x, rect.y, rect.w, rect.h);
+            ctx.filter = 'none';
+          }
+          ctx.drawImage(overlay, 0, 0, W, H);
+          const d = isFinite(v.duration) && v.duration > 0 ? v.duration : 8;
+          onProgress && onProgress(Math.min(1, v.currentTime / d));
+          raf = requestAnimationFrame(drawFrame);
+        };
+        v.onended = () => {
+          cancelAnimationFrame(raf);
+          stopTimer = setTimeout(() => {
+            if (rec.state !== 'inactive') rec.stop();
+          }, 120);
+        };
+        rec.onerror = () => reject(new Error('Recording failed'));
+        rec.onstop = () => {
+          const type = (rec.mimeType || mime || 'video/webm').split(';')[0];
+          const blob = new Blob(chunks, {type});
+          if (blob.size) resolve({blob, mime:type});
+          else reject(new Error('Empty video'));
+        };
+        rec.start(250);
+        drawFrame();
+        return v.play();
+      }).catch(reject);
+    });
+  } finally {
+    clearTimeout(guard);
+    clearTimeout(stopTimer);
+    cancelAnimationFrame(raf);
+    signal?.removeEventListener('abort', cancel);
+    v.onerror = v.onended = null;
     v.pause();
-    v.currentTime = 0;
-    const stream = cv.captureStream(30);
-    const hasAudio = !v.muted && audioStream && audioStream.getAudioTracks().length;
-    if (hasAudio) audioStream.getAudioTracks().forEach((t) => stream.addTrack(t));
-    const mime = pickMime(!!hasAudio);
-    const rec = new MediaRecorder(stream, Object.assign({ videoBitsPerSecond: 6_000_000 }, mime ? { mimeType: mime } : {}));
-    const chunks = [];
-    rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
-    let raf = 0;
-    const drawFrame = () => {
-      // The overlay's frame covers everything outside the rounded window.
-      ctx.fillStyle = '#000';
-      ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-      if (v.readyState >= 2 && v.videoWidth) {
-        const sa = v.videoWidth / v.videoHeight, ra = rect.w / rect.h;
-        let cw = v.videoWidth, ch = v.videoHeight;
-        if (sa > ra) cw = ch * ra; else ch = cw / ra;
-        if (filter) ctx.filter = filter;
-        ctx.drawImage(v, (v.videoWidth - cw) / 2, (v.videoHeight - ch) / 2, cw, ch, rect.x, rect.y, rect.w, rect.h);
-        ctx.filter = 'none';
-      }
-      ctx.drawImage(overlay, 0, 0, W, H);
-      const d = isFinite(v.duration) && v.duration > 0 ? v.duration : 8;
-      onProgress && onProgress(Math.min(1, v.currentTime / d));
-      raf = requestAnimationFrame(drawFrame);
-    };
-    const finish = () => {
-      cancelAnimationFrame(raf);
-      drawFrame(); cancelAnimationFrame(raf);
-      setTimeout(() => { try { rec.stop(); } catch {} }, 120);
-    };
-    rec.onstop = () => {
-      stream.getTracks().forEach((t) => t.stop());
-      if (actx) actx.close().catch(() => {});
-      resolve({ blob: new Blob(chunks, { type: (rec.mimeType || mime || 'video/webm').split(';')[0] }), mime: (rec.mimeType || mime || 'video/webm').split(';')[0] });
-    };
-    v.onended = finish;
-    v.onerror = () => { finish(); reject(new Error('Clip playback failed')); };
-    // Safety net in case `ended` never fires (some WebM files report no duration).
-    const guard = setTimeout(finish, 11000);
-    rec.addEventListener('stop', () => clearTimeout(guard));
-    drawFrame();
-    rec.start(250);
-    v.play().catch(() => { v.muted = true; v.play(); });
-  }));
+    v.removeAttribute('src');
+    v.load();
+    if (rec && rec.state !== 'inactive') rec.stop();
+    stream?.getTracks().forEach(t => t.stop());
+    audioStream?.getTracks().forEach(t => t.stop());
+    if (actx) actx.close().catch(() => {});
+    cv.width = cv.height = 0;
+  }
 }

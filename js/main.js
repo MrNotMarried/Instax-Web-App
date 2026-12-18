@@ -1,3 +1,4 @@
+import { bindMediaSave, printFile } from './media-save.js?v=51';
 import { editCrop } from './reframe.js?v=51';
 import { drawThumbnail } from './numbered.js?v=51';
 import {
@@ -9,7 +10,7 @@ import { Camera } from './camera.js?v=51';
 import {
   composePrint, geometry, photoWindow, photoWindowFrac, FRAMES, canvasToBlob, printToBlob, isInstantPrint, ensureFonts, captionFontName, setCaptionFont, formatStamp, stampOf, drawSevenSeg, sevenSegWidth,
 } from './print.js?v=51';
-import { ClipRecorder, renderVideoPrint, videoSupported, extFor } from './video.js?v=51';
+import { ClipRecorder, renderVideoPrint, videoSupported } from './video.js?v=51';
 import { album } from './album.js?v=51';
 import { bindZine } from './zine.js?v=51';
 import { sound, unlockAudio, playShutter, playMotor, playBeep, playClick } from './sound.js?v=51';
@@ -981,7 +982,16 @@ function buildPrintStrips() {
 
 function rerenderPrint() {
   if (!current) return;
-  current.rendering = renderEdit();
+  const cur = current;
+  cur.renderFailed = false;
+  const task = renderEdit().catch(() => {
+    if (cur.rendering !== task) return;
+    cur.renderFailed = true;
+    if (current === cur) toast('Could not prepare this edit. Try choosing the frame again.');
+  }).finally(() => {
+    if (cur.rendering === task) cur.rendering = null;
+  });
+  cur.rendering = task;
 }
 
 async function renderEdit() {
@@ -1094,6 +1104,8 @@ function playPrintVideo() {
 }
 
 function onPrintClosed() {
+  mediaSave.dismiss();
+  current?.exportController?.abort();
   if (current?.exporting) setActionsDisabled(false);
   finishDevelop(true);
   $('captionRow').hidden = true;
@@ -1176,17 +1188,30 @@ window.addEventListener('devicemotion', (e) => {
   }
 });
 
-const stampName = (rec) => new Date(rec.created).toISOString().slice(0, 19).replace(/[:T]/g, '-');
-
-// What gets shared/saved: the framed print, or for videos the framed video print.
-function shareable() {
-  const rec = current.rec;
-  if (rec.type === 'video') {
-    const ex = current.exported;
-    return ex && { blob: ex.blob, name: `instant-video-${stampName(rec)}.${extFor(ex.mime)}`, type: ex.mime };
-  }
-  return { blob: rec.print, name: `instant-${stampName(rec)}.jpg`, type: 'image/jpeg' };
+// Batch and single saves use the same frame geometry and encoding.
+function encodePrint(rec, clipUrl, overlay, onProgress, signal) {
+  const style = rec.style || 'normal';
+  return renderVideoPrint({
+    clipUrl, overlay, onProgress, signal,
+    rect: photoWindow(rec.format, style, OVERLAY_PX),
+    filter: style === 'collodion' ? COLLODION_CSS : '',
+  });
 }
+
+async function renderAlbumClip(rec, signal, progress) {
+  if (!rec.clip?.size || !videoSupported()) throw new Error('Video unavailable');
+  const photo = await blobToImage(rec.photo);
+  const overlay = await composePrint({ ...rec, photo, hole:true, px:OVERLAY_PX, date:rec.created });
+  const url = URL.createObjectURL(rec.clip);
+  try {
+    return await encodePrint(rec, url, overlay, progress, signal);
+  } finally {
+    URL.revokeObjectURL(url);
+    overlay.width = overlay.height = 0;
+  }
+}
+
+const mediaSave = bindMediaSave({ isIOS, renderClip:renderAlbumClip, downloadBlob });
 
 function setActionsDisabled(on) {
   // A framed video takes real time to encode. Keep the frame and text
@@ -1195,29 +1220,23 @@ function setActionsDisabled(on) {
   for (const el of document.querySelectorAll('.print-tools > :not(.print-actions), #captionRow')) el.inert = on;
 }
 
-// Renders the video print (in real time, ~8 s). Returns true when it was already ready.
+// Encode one edited clip at a time, using its final overlay.
 async function ensureVideoExport() {
   const cur = current;
-  if (cur.exported) return true;
-  if (cur.exporting) return false;
   cur.exporting = true;
   setActionsDisabled(true);
   const hint = $('developHint');
   try {
     finishDevelop();
     await cur.overlayReady;
-    if (current !== cur) return false;
-    const style = cur.rec.style || 'normal';
-    const res = await renderVideoPrint({
-      clipUrl: cur.clipUrl, overlay: cur.overlay,
-      rect: photoWindow(cur.rec.format, style, OVERLAY_PX),
-      filter: style === 'collodion' ? COLLODION_CSS : '',
-      onProgress: (p) => { if (current === cur) hint.textContent = `Making your video print… ${Math.round(p * 100)}%`; },
-    });
+    if (current !== cur) return;
+    cur.exportController = new AbortController();
+    const res = await encodePrint(cur.rec, cur.clipUrl, cur.overlay, p => {
+      if (current === cur) hint.textContent = `Making your video print… ${Math.round(p * 100)}%`;
+    }, cur.exportController.signal);
     if (current === cur) cur.exported = res;
   } catch (e) {
-    console.error(e);
-    if (current === cur) toast('Couldn\'t make the video print');
+    if (current === cur) console.warn('Could not frame video', e);
   } finally {
     cur.exporting = false;
     if (current === cur) {
@@ -1225,36 +1244,12 @@ async function ensureVideoExport() {
       setActionsDisabled(false);
     }
   }
-  return false;
 }
 
 async function waitForEdits(cur) {
-  let pendingRender;
-  do {
-    pendingRender = cur.rendering;
-    await pendingRender;
-  } while (current === cur && pendingRender !== cur.rendering);
+  while (current === cur && cur.rendering) await cur.rendering;
 }
 
-async function sharePrint() {
-  const cur = current;
-  if (!cur) return;
-  if (cur.rendering) await waitForEdits(cur);
-  if (current !== cur) return true;
-  if (current.rec.type === 'video' && !current.exported) {
-    await ensureVideoExport();
-    if (current === cur && cur.exported) toast('Video print ready. Tap Share again', 3000);
-    return true;
-  }
-  const { blob, name, type } = shareable();
-  const file = new File([blob], name, { type });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Instant print' }); }
-    catch (e) { if (e.name !== 'AbortError') toast('Sharing failed'); }
-    return true;
-  }
-  return false;
-}
 function downloadBlob(blob, name) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -1264,26 +1259,43 @@ function downloadBlob(blob, name) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
-async function savePrint() {
+async function savePrint(share = false) {
   const cur = current;
-  if (!cur) return;
-  if (cur.rendering) await waitForEdits(cur);
-  if (current !== cur) return;
-  if (current.rec.type === 'video' && !current.exported) {
-    const wasReady = await ensureVideoExport();
-    if (current !== cur || !cur.exported) return;
-    // Sharing needs a fresh tap; a plain download doesn't.
-    if (isIOS && !wasReady) { toast('Video print ready. Tap Save again', 3000); return; }
-  }
-  // On iOS the share sheet's "Save Image/Video" is the way into Photos.
-  if (isIOS && await sharePrint()) return;
-  const { blob, name } = shareable();
-  downloadBlob(blob, name);
-  toast('Saved to your downloads');
+  if (!cur || cur.exporting || cur.saving) return;
+  cur.saving = true;
+  try {
+    // Don't await anything before sharing a ready photo. Safari requires
+    // the call to come directly from the user's tap.
+    const prepared = !!cur.rendering || (cur.rec.type === 'video' && !cur.exported);
+    if (cur.rendering) await waitForEdits(cur);
+    if (current !== cur) return;
+    if (cur.renderFailed) { toast('Edit unavailable. Choose the frame again.'); return; }
+    if (cur.rec.type === 'video' && !cur.exported) {
+      await ensureVideoExport();
+      if (current !== cur) return;
+      if (!cur.exported) {
+        const { clip:blob, clipType:mime } = cur.rec;
+        await mediaSave.single(printFile(cur.rec, {blob, mime}), {
+          share, prepared:true, warning:'Could not add the frame. You can save the original clip instead.',
+        });
+        return;
+      }
+    }
+    await mediaSave.single(printFile(cur.rec, cur.exported), {share, prepared});
+  } catch {
+    toast('Could not prepare this print. Try again.');
+  } finally { cur.saving = false; }
 }
 
 // ---------------- Album ----------------
-const setZinePhotos = bindZine({ pushOverlay, closeTopOverlay, toast, downloadBlob, isIOS, makeGalleryPrint, decodePhoto, blobToImage });
+const setZinePhotos = bindZine({
+  pushOverlay, closeTopOverlay, toast, isIOS, makeGalleryPrint, decodePhoto, blobToImage,
+  downloadBlob(blob, name) {
+    // The zine editor also produces photos and videos. PDFs and ZIPs stay downloads.
+    if (isIOS && /^(image|video)\//.test(blob.type)) return mediaSave.single(blob);
+    downloadBlob(blob, name);
+  },
+});
 let albumUrls = [];
 async function refreshAlbumButton() {
   try {
@@ -1403,6 +1415,9 @@ function syncSelection() {
   $('deletePrints').hidden = inMoment;
   $('albumFilter').disabled = albumBusy || selecting;
   $('makeZine').hidden = selecting;
+  $('saveAllPrints').hidden = selecting;
+  $('saveSelected').hidden = !selecting;
+  $('saveSelected').disabled = albumBusy || !count;
   $('selectPrints').textContent = selecting ? 'Cancel' : 'Select';
   $('selectAllPrints').hidden = !selecting;
   $('selectAllPrints').textContent = count === items.length ? 'Deselect all' : 'Select all';
@@ -1449,7 +1464,7 @@ async function renderAlbum() {
   const generation = ++albumGeneration;
   selectedPrints.clear();
   selecting = false;
-  $('albumOrder').hidden = $('albumManage').hidden = $('albumActions').hidden = true;
+  $('saveSelected').hidden = $('albumOrder').hidden = $('albumManage').hidden = $('albumActions').hidden = true;
   albumUrls.forEach((u) => URL.revokeObjectURL(u));
   albumUrls = [];
   const grid = $('albumGrid');
@@ -1499,6 +1514,7 @@ function openAlbum() {
   albumFilter = '';
   hideReview();
   pushOverlay($('albumView'), () => {
+    mediaSave.dismiss();
     albumGeneration++;
     selectedPrints.clear();
     selecting = false;
@@ -2403,6 +2419,11 @@ function bindEvents() {
     else for (const item of items) selectedPrints.add(Number(item.dataset.id));
     syncSelection();
   };
+  $('saveAllPrints').onclick = $('saveSelected').onclick = () => {
+    if (albumBusy) return;
+    const list = orderedAlbum([...visiblePrints]);
+    mediaSave.selection(selecting ? list.filter(rec => selectedPrints.has(rec.id)) : list);
+  };
   $('albumEarlier').onclick = () => moveAlbum(-1);
   $('albumLater').onclick = () => moveAlbum(1);
   $('copyPrints').onclick = () => changeSelected('duplicate');
@@ -2515,10 +2536,8 @@ function bindEvents() {
     syncPrintSound();
     if (v.paused) v.play().catch(() => {});
   });
-  $('btnShare').addEventListener('click', async () => {
-    if (!(await sharePrint())) { savePrint(); }
-  });
-  $('btnDownload').addEventListener('click', savePrint);
+  $('btnShare').addEventListener('click', () => savePrint(true));
+  $('btnDownload').addEventListener('click', () => savePrint());
   $('btnDone').addEventListener('click', closeTopOverlay);
   $('reframePrint').onclick = async () => {
     const cur = current;
@@ -2617,7 +2636,7 @@ function bindEvents() {
 
   // Keyboard (desktop): space/enter = shutter, P = print lever, C = reset dials, M = menu.
   window.addEventListener('keydown', (e) => {
-    if ($('cropDialog').open || $('momentEditor').open || $('songEditor').open || $('tripEditor').open || $('foodEditor').open || installIntro.open || $('largeCover').open) return;
+    if ($('saveDialog').open || $('cropDialog').open || $('momentEditor').open || $('songEditor').open || $('tripEditor').open || $('foodEditor').open || installIntro.open || $('largeCover').open) return;
     if (e.key === 'Escape' && e.target.tagName !== 'SELECT') {
       if (overlayStack.length) closeTopOverlay();
       else if (cancelCountdown) cancelCountdown();

@@ -817,14 +817,17 @@ export async function composePrint(o) {
   return cv;
 }
 
-export function canvasToBlob(cv, type = 'image/jpeg', q = 0.92) {
-  return new Promise((res) => {
-    if (cv.toBlob) cv.toBlob((b) => res(b), type, q);
-    else {
-      const d = cv.toDataURL(type, q);
-      fetch(d).then((r) => r.blob()).then(res);
-    }
-  });
+export async function canvasToBlob(cv, type = 'image/jpeg', q = 0.92) {
+  if (cv.toBlob) {
+    const blob = await new Promise(resolve => cv.toBlob(resolve, type, q));
+    if (blob?.size) return blob;
+  }
+  // Some mobile encoders return null. Never store an empty album entry.
+  const data = cv.toDataURL(type, q);
+  if (!data.startsWith('data:image/')) throw new Error('Image encoding failed');
+  const fallback = await (await fetch(data)).blob();
+  if (!fallback.size) throw new Error('Empty image');
+  return fallback;
 }
 
 // Match the print sizes and the JFIF density written by printToBlob. Image

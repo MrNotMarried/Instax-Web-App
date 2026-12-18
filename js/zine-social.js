@@ -1,3 +1,4 @@
+import { mediaZip } from './media-save.js?v=51';
 import { canvasToBlob } from './print.js?v=51';
 import { extFor } from './video.js?v=51';
 
@@ -30,45 +31,6 @@ function drawPage(canvas, page, index) {
     ctx.fillStyle = i === index ? '#ffb547' : '#ffffff55';
     ctx.fillRect(380+i*41, 1640, 32, 6);
   }
-}
-
-// Store the eight already-compressed JPEGs as one ZIP for mobile downloads.
-// Use fixed ASCII entry names, CRC32 and no compression or network dependencies.
-async function storyZip(files) {
-  const parts = [], directory = [];
-  let offset = 0;
-  const table = Uint32Array.from({ length: 256 }, (_, i) => {
-    for (let j = 0; j < 8; j++) i = (i >>> 1) ^ ((i & 1) ? 0xedb88320 : 0);
-    return i;
-  });
-  for (const [i, file] of files.entries()) {
-    const name = new TextEncoder().encode('0' + (i+1) + '.jpg');
-    let crc = -1;
-    for (const byte of new Uint8Array(await file.arrayBuffer())) crc = table[(crc ^ byte) & 255] ^ (crc >>> 8);
-    const header = new DataView(new ArrayBuffer(30));
-    header.setUint32(0, 0x04034b50, true);
-    header.setUint16(4, 20, true);
-    header.setUint16(12, 33, true); // 1980-01-01, DOS date
-    header.setUint32(14, ~crc, true);
-    header.setUint32(18, file.size, true);
-    header.setUint32(22, file.size, true);
-    header.setUint16(26, name.length, true);
-    const entry = new DataView(new ArrayBuffer(46));
-    entry.setUint32(0, 0x02014b50, true);
-    entry.setUint16(4, 20, true);
-    new Uint8Array(entry.buffer).set(new Uint8Array(header.buffer, 4), 6);
-    entry.setUint32(42, offset, true);
-    parts.push(header, name, file);
-    directory.push(entry, name);
-    offset += 30 + name.length + file.size;
-  }
-  const end = new DataView(new ArrayBuffer(22));
-  end.setUint32(0, 0x06054b50, true);
-  end.setUint16(8, files.length, true);
-  end.setUint16(10, files.length, true);
-  end.setUint32(12, new Blob(directory).size, true);
-  end.setUint32(16, offset, true);
-  return new Blob([...parts, ...directory, end], { type: 'application/zip' });
 }
 
 function videoType() {
@@ -210,7 +172,7 @@ export function bindSocial({ pushOverlay, closeTopOverlay, toast, downloadBlob, 
       view.querySelector('.social-body').hidden = false;
       show();
       try {
-        const archive = await storyZip(stories);
+        const archive = await mediaZip(stories, { nameFor: (_, i) => '0' + (i+1) + '.jpg' });
         if (session === token) { zip = archive; all.disabled = false; }
       } catch {
         if (session === token) toast('ZIP unavailable. Save individual pages instead.');
