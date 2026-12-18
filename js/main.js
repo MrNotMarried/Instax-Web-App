@@ -1211,7 +1211,7 @@ async function renderAlbumClip(rec, signal, progress) {
   }
 }
 
-const mediaSave = bindMediaSave({ isIOS, renderClip:renderAlbumClip, downloadBlob });
+const mediaSave = bindMediaSave({ isIOS, renderClip:renderAlbumClip, downloadBlob, toast });
 
 function setActionsDisabled(on) {
   // A framed video takes real time to encode. Keep the frame and text
@@ -1336,12 +1336,18 @@ function filteredPrints(list) {
     for (const key of keys) section.append(new Option(format(key)+' ('+counts.get(key)+')',prefix+key));
     picker.append(section);
   }
+  const movies = list.filter(rec => rec.type === 'video').length;
+  if (movies && movies < list.length) {
+    picker.add(new Option('Photos (' + (list.length - movies) + ')', 'photos'));
+    picker.add(new Option('Videos (' + movies + ')', 'videos'));
+  }
   group('My albums',momentNames,moments,'moment:',name=>name);
   const date = new Intl.DateTimeFormat(undefined,{weekday:'short',day:'numeric',month:'short',year:'numeric'});
   group('By day',[...days.keys()].sort().reverse(),days,'day:',key=>date.format(new Date(key+'T12:00:00')));
   picker.value = albumFilter;
   if (picker.selectedIndex < 0) picker.value = albumFilter = '';
-  $('albumBrowse').hidden = !list.length;
+  if (albumFilter === 'photos') return list.filter(rec => rec.type !== 'video');
+  if (albumFilter === 'videos') return list.filter(rec => rec.type === 'video');
   if (albumFilter.startsWith('day:')) return list.filter(rec=>dayKey(rec) === albumFilter.slice(4));
   if (albumFilter.startsWith('moment:')) return list.filter(rec=>rec.moments?.includes(albumFilter.slice(7)));
   return list;
@@ -1404,26 +1410,28 @@ function moveAlbum(step) {
 function syncSelection() {
   const items = $('albumGrid').children;
   const count = selectedPrints.size;
-  $('albumManage').hidden = !items.length;
-  $('albumActions').hidden = !selecting;
-  $('albumOrder').hidden = !selecting || !count || count === items.length;
+  $('albumHeader').hidden = selecting;
+  $('albumBrowse').hidden = selecting || !items.length;
+  $('albumManage').hidden = $('albumTools').hidden = !selecting;
+  const more = $('albumMore');
+  if (!selecting || !count) more.setAttribute('aria-expanded','false');
+  const expanded = more.getAttribute('aria-expanded') === 'true';
+  $('albumActions').hidden = !expanded;
+  $('albumOrder').hidden = !expanded || count === items.length;
   const marked = Array.from(items, b=>selectedPrints.has(Number(b.dataset.id)));
   $('albumEarlier').disabled = albumBusy || !marked.some((v,i)=>v && marked[i-1]===false);
   $('albumLater').disabled = albumBusy || !marked.some((v,i)=>v && marked[i+1]===false);
   const inMoment = albumFilter.startsWith('moment:');
   $('leaveMoment').hidden = !inMoment;
   $('deletePrints').hidden = inMoment;
-  $('albumFilter').disabled = albumBusy || selecting;
-  $('makeZine').hidden = selecting;
-  $('saveAllPrints').hidden = selecting;
-  $('saveSelected').hidden = !selecting;
-  $('saveSelected').disabled = albumBusy || !count;
-  $('selectPrints').textContent = selecting ? 'Cancel' : 'Select';
-  $('selectAllPrints').hidden = !selecting;
+  $('albumFilter').disabled = albumBusy;
+  $('shareSelected').hidden = !navigator.share;
   $('selectAllPrints').textContent = count === items.length ? 'Deselect all' : 'Select all';
-  $('selectionCount').textContent = selecting ? count + ' selected' : inMoment ? 'Remove keeps originals' : 'Stored on this device';
-  for (const id of ['selectPrints','selectAllPrints']) $(id).disabled = albumBusy;
-  for (const id of ['copyPrints','deletePrints','addMoment','leaveMoment']) $(id).disabled = albumBusy || !count;
+  $('selectionCount').textContent = count ? count + ' selected' : 'Select prints';
+  for (const id of ['selectPrints','cancelSelection','selectAllPrints','saveAllPrints']) $(id).disabled = albumBusy;
+  for (const id of ['saveSelected','shareSelected','albumMore','copyPrints','deletePrints','addMoment','leaveMoment']) {
+    $(id).disabled = albumBusy || !count;
+  }
   for (const item of items) {
     if (selecting) item.setAttribute('aria-pressed', String(selectedPrints.has(Number(item.dataset.id))));
     else item.removeAttribute('aria-pressed');
@@ -1464,7 +1472,10 @@ async function renderAlbum() {
   const generation = ++albumGeneration;
   selectedPrints.clear();
   selecting = false;
-  $('saveSelected').hidden = $('albumOrder').hidden = $('albumManage').hidden = $('albumActions').hidden = true;
+  mediaSave.dismiss();
+  $('albumMore').setAttribute('aria-expanded','false');
+  $('albumHeader').hidden = false;
+  $('albumTools').hidden = $('albumOrder').hidden = $('albumManage').hidden = $('albumActions').hidden = true;
   albumUrls.forEach((u) => URL.revokeObjectURL(u));
   albumUrls = [];
   const grid = $('albumGrid');
@@ -1481,7 +1492,6 @@ async function renderAlbum() {
   $('albumEmpty').hidden = list.length > 0;
   grid.hidden = !list.length;
 
-  $('albumTotal').textContent = list.length ? `· ${list.length}` : '';
   for (const rec of list) {
     const b = document.createElement('button');
     b.className = 'album-item';
@@ -2408,9 +2418,15 @@ function bindEvents() {
   $('btnReset').addEventListener('click', resetDials);
   initMoments();
   $('btnAlbum').addEventListener('click', openAlbum);
-  $('selectPrints').onclick = () => {
+  $('selectPrints').onclick = $('cancelSelection').onclick = () => {
     selecting = !selecting;
     selectedPrints.clear();
+    syncSelection();
+    $(selecting ? 'cancelSelection' : 'selectPrints').focus({preventScroll:true});
+  };
+  $('albumMore').onclick = () => {
+    const more = $('albumMore');
+    more.setAttribute('aria-expanded', String(more.getAttribute('aria-expanded') !== 'true'));
     syncSelection();
   };
   $('selectAllPrints').onclick = () => {
@@ -2419,10 +2435,13 @@ function bindEvents() {
     else for (const item of items) selectedPrints.add(Number(item.dataset.id));
     syncSelection();
   };
-  $('saveAllPrints').onclick = $('saveSelected').onclick = () => {
+  $('saveAllPrints').onclick = $('saveSelected').onclick = $('shareSelected').onclick = event => {
     if (albumBusy) return;
+    $('albumMore').setAttribute('aria-expanded', 'false');
+    syncSelection();
     const list = orderedAlbum([...visiblePrints]);
-    mediaSave.selection(selecting ? list.filter(rec => selectedPrints.has(rec.id)) : list);
+    mediaSave.selection(selecting ? list.filter(rec => selectedPrints.has(rec.id)) : list,
+      { share: event.currentTarget === $('shareSelected') });
   };
   $('albumEarlier').onclick = () => moveAlbum(-1);
   $('albumLater').onclick = () => moveAlbum(1);
@@ -2638,7 +2657,10 @@ function bindEvents() {
   window.addEventListener('keydown', (e) => {
     if ($('saveDialog').open || $('cropDialog').open || $('momentEditor').open || $('songEditor').open || $('tripEditor').open || $('foodEditor').open || installIntro.open || $('largeCover').open) return;
     if (e.key === 'Escape' && e.target.tagName !== 'SELECT') {
-      if (overlayStack.length) closeTopOverlay();
+      if (selecting && !$('albumView').hidden) {
+        if (!$('albumActions').hidden) $('albumMore').click();
+        else $('cancelSelection').click();
+      } else if (overlayStack.length) closeTopOverlay();
       else if (cancelCountdown) cancelCountdown();
       else hideReview();
       return;

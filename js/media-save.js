@@ -70,118 +70,277 @@ function canSend(files) {
   } catch { return false; }
 }
 
-export function bindMediaSave({ isIOS, renderClip, downloadBlob }) {
+// Keep existing exports in the chosen folder, even on a second save.
+async function writeFile(folder, file, signal) {
+  let name = file.name;
+  for (let suffix = 1; ; suffix++) {
+    if (signal.aborted) return;
+    try { await folder.getFileHandle(name); }
+    catch (error) {
+      if (error.name === 'NotFoundError') break;
+      if (error.name !== 'TypeMismatchError') throw error;
+    }
+    name = file.name.replace(/\.[^.]+$/, ext => ' (' + suffix + ')' + ext);
+  }
+  if (signal.aborted) return;
+  const handle = await folder.getFileHandle(name, {create:true});
+  const writer = await handle.createWritable();
+  try {
+    await writer.write(file);
+    await writer.close();
+  } catch (error) {
+    await writer.abort().catch(() => {});
+    throw error;
+  }
+}
+
+export function bindMediaSave({ isIOS, renderClip, downloadBlob, toast }) {
   const dialog = $('saveDialog'), heading = $('saveHeading'), message = $('saveMessage');
   const notice = $('saveNotice'), hint = $('saveHint'), image = $('saveImage');
   const native = $('saveNative'), link = $('saveDownload'), close = $('saveClose');
-  const kinds = $('saveKinds');
-  let job;
+  const folder = $('saveFolder'), downloads = $('saveFiles'), list = $('saveList');
+  const status = $('downloadStatus'), missing = $('missingFiles');
+  let job, statusTimer;
 
   function reset() {
     if (!job) return;
     job.abort();
-    if (link.href) {
-      const url = link.href;
-      // Leave time for Safari's download manager to consume the object URL.
-      if (job.downloading) setTimeout(() => URL.revokeObjectURL(url), 60000);
+    // Safari can still be reading a URL after a tap on the download link.
+    for (const a of [link, ...list.querySelectorAll('a')]) {
+      const url = a.href;
+      if (!url) continue;
+      if (a.dataset.used) setTimeout(() => URL.revokeObjectURL(url), 60000);
       else URL.revokeObjectURL(url);
     }
     job = null;
+    list.replaceChildren();
+    list.hidden = true;
     image.removeAttribute('src');
     link.removeAttribute('href');
-    native.onclick = $('saveBoth').onclick = $('savePhotos').onclick = $('saveVideos').onclick = null;
+    delete link.dataset.used;
+    for (const el of [native, folder, downloads]) el.onclick = null;
   }
   function dismiss() {
+    clearStatus();
     reset();
     if (dialog.open && dialog.close) dialog.close();
     else dialog.removeAttribute('open');
   }
-  dialog.onclose = () => { if (!dialog.open) reset(); };
+  dialog.oncancel = event => { event.preventDefault(); dismiss(); };
   close.onclick = dismiss;
-  function start(title) {
+  function showDialog() {
+    if (dialog.open) return;
+    if (dialog.showModal) dialog.showModal();
+    else dialog.setAttribute('open','');
+  }
+  function start(title, defer = false) {
+    clearStatus();
     reset();
     job = new AbortController();
-    native.hidden = link.hidden = hint.hidden = notice.hidden = image.hidden = kinds.hidden = true;
-    native.disabled = false;
+    native.hidden = folder.hidden = downloads.hidden = true;
+    link.hidden = hint.hidden = notice.hidden = image.hidden = true;
+    setBusy(false);
     close.textContent = 'Cancel';
     heading.textContent = title;
     message.textContent = '';
-    if (!dialog.open) {
-      if (dialog.showModal) dialog.showModal();
-      else dialog.setAttribute('open','');
-    }
+    if (!defer) showDialog();
     return job.signal;
   }
+  function setBusy(busy) {
+    native.disabled = folder.disabled = downloads.disabled = busy;
+    list.inert = busy;
+    close.textContent = busy ? 'Stop' : 'Done';
+  }
   function warn(text) {
+    showDialog();
     notice.hidden = false;
     notice.textContent = text;
   }
-  function enableDownload(blob, name, label) {
-    link.href = URL.createObjectURL(blob);
-    link.download = name;
-    link.textContent = label;
-    link.hidden = false;
-    link.classList.toggle('primary', native.hidden);
-    link.classList.toggle('ghost', !native.hidden);
-    link.onclick = () => { job.downloading = true; };
+  function downloadLink(a, file, label) {
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    a.textContent = label;
+    a.onclick = () => { a.dataset.used = 'true'; };
   }
 
-  // Creating a ZIP and rendering video may outlast iOS user activation.
-  // Enable a real download link and a fresh share button once ready.
-  async function ready(files, signal) {
+  // Some share targets accept a single file but reject a batch. A normal
+  // download link also works if the browser blocks automatic downloads.
+  function showIndividual(files, signal) {
     if (signal.aborted) return;
-    const single = files.length === 1;
-    const photo = single && files[0].type.startsWith('image/');
+    close.textContent = 'Done';
+    list.hidden = false;
+    hint.hidden = true;
+    if (list.childElementCount) return;
+    for (const [i, file] of files.entries()) {
+      const row = document.createElement('div');
+      const photo = file.type.startsWith('image/');
+      const title = (photo ? 'Photo ' : 'Video ') + (i+1);
+      const label = document.createElement('span');
+      label.textContent = title;
+      const a = document.createElement('a');
+      downloadLink(a, file, isIOS ? 'Files' : 'Download');
+      a.setAttribute('aria-label', 'Download ' + title);
+      if (photo) {
+        const img = document.createElement('img');
+        img.alt = title;
+        img.loading = 'lazy';
+        img.src = a.href;
+        row.append(img);
+      } else {
+        const icon = document.createElement('span');
+        icon.innerHTML = '<svg aria-hidden="true"><use href="#i-video"/></svg>';
+        row.append(icon);
+      }
+      row.append(label);
+      if (canSend([file])) {
+        const send = document.createElement('button');
+        send.textContent = isIOS && file.type !== 'video/webm' ? 'Photos…' : 'Share';
+        send.setAttribute('aria-label', send.textContent + ' ' + title);
+        send.onclick = async () => {
+          try { await navigator.share({files:[file]}); }
+          catch (error) {
+            if (!signal.aborted && error.name !== 'AbortError') warn('Sharing failed. Try the download link.');
+          }
+        };
+        row.append(send);
+      }
+      row.append(a);
+      list.append(row);
+    }
+  }
+
+  // The browser doesn't report which downloads it allowed. Keep a short-lived
+  // way to retry individual files without interrupting work in the album.
+  function clearStatus() {
+    clearTimeout(statusTimer);
+    status.hidden = true;
+    missing.onclick = null;
+  }
+
+  function checkDownloads(files) {
+    dismiss();
+    status.hidden = false;
+    missing.onclick = () => {
+      const signal = start('Save individually');
+      showIndividual(files, signal);
+    };
+    statusTimer = setTimeout(clearStatus, 15000);
+  }
+
+  async function downloadAll(files, signal) {
+    setBusy(true);
+    native.hidden = downloads.hidden = folder.hidden = hint.hidden = true;
+    // Small batches finish in under a second. Larger ones need a Stop button.
+    if (files.length > 3) showDialog();
+    try {
+      for (const [i, file] of files.entries()) {
+        if (signal.aborted) return;
+        message.textContent = 'Downloading ' + (i+1) + ' of ' + files.length;
+        downloadBlob(file, file.name);
+        if (i+1 < files.length) await new Promise(resolve => setTimeout(resolve, 350));
+      }
+      checkDownloads(files);
+    } catch {
+      warn('Download interrupted. Save any missing files below.');
+      showIndividual(files, signal);
+    } finally { if (!signal.aborted) setBusy(false); }
+  }
+
+  async function saveFolder(files, signal) {
+    setBusy(true);
+    let saved = 0, picked = false;
+    try {
+      const directory = await window.showDirectoryPicker({mode:'readwrite'});
+      if (signal.aborted) return;
+      picked = true;
+      showDialog();
+      for (const file of files) {
+        if (signal.aborted) return;
+        message.textContent = 'Saving ' + (saved+1) + ' of ' + files.length;
+        await writeFile(directory, file, signal);
+        saved++;
+      }
+      if (!signal.aborted) {
+        dismiss();
+        toast('Saved ' + saved + ' files to ' + directory.name);
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      if (!picked && error.name === 'AbortError') return dismiss();
+      warn(saved + ' of ' + files.length + ' saved. Try another folder or download below.');
+      downloads.hidden = false;
+      showIndividual(files, signal);
+    } finally { if (!signal.aborted) setBusy(false); }
+  }
+
+  // Share photos directly in the tap. After a long video render, Safari
+  // and the folder picker need a new gesture for the requested action.
+  function ready(files, signal, {share = false, quick = false, autoDownload = false} = {}) {
+    if (signal.aborted) return;
+    const count = files.length, single = count === 1;
     const canShare = canSend(files);
-    native.hidden = !canShare;
+    const useSheet = isIOS || share;
+    if (useSheet && !canShare) showDialog();
+    const canPick = !single && !isIOS && typeof window.showDirectoryPicker === 'function';
     const photosCompatible = !files.some(f => f.type === 'video/webm');
-    native.textContent = isIOS && photosCompatible ? 'Save to Photos…' : 'Share files';
+    close.textContent = 'Cancel';
+    native.hidden = !useSheet || !canShare;
+    native.textContent = share ? 'Share' : photosCompatible ? 'Save to Photos or Files…' : 'Save to Files…';
     native.onclick = async () => {
       native.disabled = true;
       try {
         await navigator.share({files});
         if (!signal.aborted) dismiss();
       } catch (error) {
-        if (!signal.aborted && error.name !== 'AbortError') {
-          warn(single ? 'Sharing failed. Try the download below.' : 'Sharing failed. Download the ZIP or select fewer items.');
-        }
+        if (signal.aborted) return;
+        if (error.name === 'AbortError') return dismiss();
+        warn('Sharing failed. ' + (single ? 'Try the download below.' : 'Save one at a time.'));
+        if (!single) showIndividual(files, signal);
       } finally { if (!signal.aborted) native.disabled = false; }
     };
-    close.textContent = 'Done';
+
     if (single) {
-      const file = files[0];
+      const file = files[0], photo = file.type.startsWith('image/');
+      if (!useSheet && (quick || autoDownload)) {
+        try {
+          downloadBlob(file, file.name);
+          if (quick) dismiss();
+          else checkDownloads(files);
+          return;
+        } catch { warn('Try saving the file below.'); }
+      }
       message.textContent = photo && isIOS
-        ? 'Touch and hold the print, then choose Save to Photos or Save Image.'
+        ? 'Touch and hold the print to save it to Photos.'
         : 'Your ' + (photo ? 'photo' : 'video') + ' is ready.';
-      enableDownload(file, file.name, isIOS ? 'Download to Files' : 'Download file');
+      downloadLink(link, file, isIOS ? 'Download to Files' : 'Download file');
+      link.hidden = false;
+      link.classList.toggle('primary', native.hidden);
+      link.classList.toggle('ghost', !native.hidden);
       if (photo && isIOS) {
         image.src = link.href;
         image.hidden = false;
       }
     } else {
-      message.textContent = files.length + ' files ready.';
-      hint.hidden = false;
-      hint.textContent = isIOS && photosCompatible
-        ? 'Open the ZIP in Files to unpack it. Select the files, tap Share and choose Save to Photos.'
-        : 'Unzip the download to get each photo and video separately.';
-      try {
-        const zip = await mediaZip(files, {signal, progress: i => {
-          message.textContent = 'Preparing ZIP · ' + i + ' of ' + files.length;
-        }});
-        if (signal.aborted) return;
-        message.textContent = files.length + ' files ready.';
-        enableDownload(zip, 'Pocket-Instant-' + files.length + '.zip', 'Download ZIP');
-      } catch {
-        if (signal.aborted) return;
-        message.textContent = 'Could not create a ZIP. Try a smaller selection.';
-        hint.hidden = true;
+      message.textContent = count + ' files ready.';
+      folder.hidden = !canPick || share;
+      folder.onclick = () => saveFolder(files, signal);
+      downloads.textContent = 'Download ' + count + ' files';
+      downloads.onclick = () => downloadAll(files, signal);
+      downloads.hidden = useSheet || canPick;
+      if (isIOS && !share && canShare) {
+        hint.hidden = false;
+        hint.textContent = photosCompatible ? 'Choose the save option in the next screen.' : 'WebM videos can be saved to Files.';
+      }
+      if (useSheet && !canShare) {
+        message.textContent = 'This device can only send these files individually.';
+        showIndividual(files, signal);
+        return;
       }
     }
-    if (isIOS && canShare && photosCompatible && !photo && !link.hidden) {
-      const movies = files.filter(f => f.type.startsWith('video/')).length;
-      const action = movies === 0 ? 'Save Image' : movies === files.length ? 'Save Video' : 'Save Items';
-      message.textContent = 'Choose “' + action + '” in the share sheet, if available.';
-    }
+
+    if (quick && useSheet && canShare) native.click();
+    else if (!useSheet && quick && canPick) folder.click();
+    else if (!useSheet && !single && !canPick && (quick || autoDownload)) downloads.click();
   }
 
   // On iOS, present the native sheet in the original tap whenever possible.
@@ -200,69 +359,54 @@ export function bindMediaSave({ isIOS, renderClip, downloadBlob }) {
     const signal = start(file.type.startsWith('image/') ? 'Save photo' : 'Save video');
     if (warning) warn(warning);
     if (failed) warn('Sharing failed. You can still download the file.');
-    await ready(files, signal);
+    ready(files, signal, {share});
   }
 
-  function selection(records) {
-    if (!records.length || dialog.open) return;
-    const signal = start('Save ' + records.length + (records.length === 1 ? ' item' : ' items'));
-    const photos = records.filter(r => r.type !== 'video');
-    const videos = records.filter(r => r.type === 'video');
-    if (photos.length && videos.length) {
-      message.textContent = 'Videos take about their playback time to prepare. Keep the app open.';
-      kinds.hidden = false;
-      $('saveBoth').textContent = 'Prepare all ' + records.length;
-      $('savePhotos').textContent = 'Photos (' + photos.length + ')';
-      $('saveVideos').textContent = 'Videos (' + videos.length + ')';
-      $('saveBoth').onclick = () => prepare(records);
-      $('savePhotos').onclick = () => prepare(photos);
-      $('saveVideos').onclick = () => prepare(videos);
-    } else prepare(records);
-
-    async function prepare(items) {
-      kinds.hidden = true;
-      heading.textContent = 'Save ' + items.length + (items.length === 1 ? ' item' : ' items');
-      const files = [];
-      let originals = 0;
-      for (const [i, rec] of items.entries()) {
-        if (signal.aborted) return;
-        const prefix = items.length > 1 ? String(i+1).padStart(String(items.length).length, '0') + '-' : '';
-        try {
-          let video;
-          if (rec.type === 'video') {
-            const progress = fraction => {
-              if (!signal.aborted) message.textContent = 'Preparing ' + (i+1) + ' of ' + items.length +
-                ' · ' + Math.round(fraction * 100) + '% · Keep this open';
-            };
-            progress(0);
-            try {
-              video = await renderClip(rec, signal, progress);
-            } catch {
-              if (signal.aborted) return;
-              // Never silently substitute the poster image for a movie.
-              video = {blob: rec.clip, mime: rec.clipType};
-              const file = printFile(rec, video, prefix);
-              files.push(file);
-              originals++;
-              continue;
-            }
+  async function selection(items, {share = false} = {}) {
+    if (!items.length || job) return;
+    const verb = share ? 'Share ' : 'Save ';
+    const photosOnly = items.every(rec => rec.type !== 'video');
+    const signal = start(verb + items.length + (items.length === 1 ? ' item' : ' items'), photosOnly);
+    const files = [];
+    let originals = 0;
+    for (const [i, rec] of items.entries()) {
+      if (signal.aborted) return;
+      const prefix = items.length > 1 ? String(i+1).padStart(String(items.length).length, '0') + '-' : '';
+      try {
+        let video;
+        if (rec.type === 'video') {
+          const progress = fraction => {
+            if (!signal.aborted) message.textContent = 'Preparing ' + (i+1) + ' of ' + items.length +
+              ' · ' + Math.round(fraction * 100) + '% · Keep this open';
+          };
+          progress(0);
+          try {
+            video = await renderClip(rec, signal, progress);
+          } catch {
+            if (signal.aborted) return;
+            // Never silently substitute the poster image for a movie.
+            video = {blob: rec.clip, mime: rec.clipType};
+            const file = printFile(rec, video, prefix);
+            files.push(file);
+            originals++;
+            continue;
           }
-          if (signal.aborted) return;
-          files.push(printFile(rec, video, prefix));
-        } catch (error) {
-          console.warn('Skipping unavailable print', rec.id, error);
         }
+        if (signal.aborted) return;
+        files.push(printFile(rec, video, prefix));
+      } catch (error) {
+        console.warn('Skipping unavailable print', rec.id, error);
       }
-      const missing = items.length - files.length;
-      const warnings = [];
-      if (originals) warnings.push(originals === 1
-        ? 'One video could not be framed. Its original clip is included.'
-        : originals + ' videos could not be framed. Their original clips are included.');
-      if (missing) warnings.push(missing + ' of ' + items.length + ' could not be exported.');
-      if (warnings.length) warn(warnings.join(' '));
-      if (!files.length) { message.textContent = 'No files ready. Try opening each print.'; close.textContent = 'Close'; return; }
-      await ready(files, signal);
     }
+    const missing = items.length - files.length;
+    const warnings = [];
+    if (originals) warnings.push(originals === 1
+      ? 'One video could not be framed. Its original clip is included.'
+      : originals + ' videos could not be framed. Their original clips are included.');
+    if (missing) warnings.push(missing + ' of ' + items.length + ' could not be exported.');
+    if (warnings.length) warn(warnings.join(' '));
+    if (!files.length) { message.textContent = 'No files ready. Try opening each print.'; close.textContent = 'Close'; return; }
+    ready(files, signal, {share, quick: photosOnly && !warnings.length, autoDownload: !warnings.length});
   }
   return { selection, single, dismiss };
 }

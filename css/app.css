@@ -1190,19 +1190,39 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 
 :is(#foodForm,#tripForm,#songForm,#momentForm) button[type=submit] { background:var(--amber); color:#241d16; }
 #songForm input[type=range] { accent-color:var(--amber); padding:0; min-height:36px; touch-action:pan-y; }
 
-#albumManage, #albumActions { display:flex; align-items:center; gap:8px; padding:4px 16px; flex:none; }
-#albumManage { color:var(--ink-soft); font:500 13px var(--font); }
-#selectionCount { flex:1; }
-#albumManage button { color:var(--amber); font:700 14px var(--font); min-height:44px; padding:0 5px; }
-#albumActions { padding-block:12px; border-top:1px solid #ffffff20; }
-#albumActions button { flex:1; min-height:44px; }
-#albumActions button:disabled { opacity:.42; }
+#albumManage { display:grid; grid-template-columns:1fr auto 1fr; gap:5px; padding-inline:14px; }
+#albumManage h2 { font-size:16px; }
+#albumManage button, #albumBrowse button { min-height:44px; font:700 14px var(--font); white-space:nowrap; }
+#albumManage button { color:#242423; text-shadow:0 1px #fffa; }
+#cancelSelection { justify-self:start; }
+#selectAllPrints { justify-self:end; }
+#albumBrowse { display:flex; gap:15px; align-items:center; padding:14px 16px 0; }
+#albumBrowse button, #albumMore { color:var(--amber); }
+#albumTools, #albumActions {
+  display:flex; flex:none; align-items:center; gap:10px;
+  padding:12px 16px; border-top:1px solid #ffffff20;
+}
+#albumTools button, #albumActions button { flex:1; padding-inline:4px; }
+#albumTools button:disabled, #albumActions button:disabled { opacity:.45; }
+#albumTools #albumMore { flex:0 0 60px; }
+#albumMore[aria-expanded=true] { background:#ffffff18; }
+#albumActions { padding-block:4px; }
+#albumActions #addMoment { color:var(--amber); }
+#downloadStatus {
+  display:flex; align-items:center; justify-content:space-between;
+  font:600 14px var(--font); padding:0 16px; background:#ffffff0e;
+}
+#missingFiles { min-height:44px; color:var(--amber); font-weight:700; }
+@media (max-width:365px) {
+  #albumBrowse, #albumActions, #albumTools { padding-inline:10px; gap:8px; }
+  #albumManage { padding-inline:10px; }
+  #albumManage h2, #albumTools button { font-size:14px; }
+}
 #albumGrid [aria-pressed] { transform:none; }
 #albumGrid [aria-pressed]::after { content:''; position:absolute; top:8px; right:8px; width:24px; height:24px; border:2px solid white; border-radius:50%; background:#14141470; box-shadow:0 1px 5px #0006; }
 #albumGrid [aria-pressed=true] { outline:3px solid var(--amber); outline-offset:3px; }
 #albumGrid [aria-pressed=true]::after { content:'✓'; color:#201606; background:var(--amber); border-color:var(--amber); font:900 17px/24px sans-serif; }
 
-#albumBrowse { padding:14px 16px 0; }
 #albumFilter, #momentTarget { width:100%; min-width:0; height:44px; padding:0 10px; font:600 16px var(--font); color:var(--amber); background:#302e2b; border:1px solid #ffffff30; border-radius:10px; }
 #momentForm label { min-width:0; }
 #albumActions button { padding:0 4px; font-size:14px; }
@@ -1240,7 +1260,6 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 
 }
 
 /* Album and single-print export */
-#saveSelected:disabled { opacity:.5; }
 #saveDialog {
   position:fixed; inset:0; z-index:100; height:fit-content;
   margin:auto; padding:20px 18px 10px; width:min(92vw,380px); max-height:90vh; max-height:90dvh;
@@ -1253,13 +1272,23 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 
 #saveDialog #saveNotice { color:var(--amber); }
 #saveDialog .btn { width:100%; margin-top:8px; text-decoration:none; }
 #saveDialog .btn:disabled { opacity:.55; }
-#saveKinds { display:grid; gap:0 8px; grid-template-columns:1fr 1fr; }
-#saveKinds .btn { padding-inline:6px; }
-#saveBoth { grid-column:1/-1; }
 #saveImage {
   display:block; max-width:100%; max-height:36vh; margin:14px auto;
   -webkit-touch-callout:default; -webkit-user-select:auto; user-select:auto;
 }
 #saveClose { color:var(--amber); }
 #saveDialog #saveHint { font-size:13px; margin-bottom:0; }
-#saveDownload { -webkit-touch-callout:default; }
+#saveDownload, #saveList a, #saveList img { -webkit-touch-callout:default; -webkit-user-select:auto; user-select:auto; }
+#saveList :is(a,button) {
+  color:var(--amber); font:700 14px/44px var(--font); cursor:pointer;
+}
+#saveList { max-height:32vh; overflow-y:auto; overscroll-behavior:contain; }
+#saveList > div {
+  display:flex; align-items:center; gap:8px; min-height:56px;
+  border-top:1px solid #ffffff15; font:600 14px var(--font);
+}
+#saveList img { width:30px; height:46px; object-fit:contain; }
+#saveList svg { width:30px; height:24px; color:var(--ink-soft); }
+#saveList span:last-of-type { margin-right:auto; }
+#saveList :is(a,button) { padding-inline:6px; text-decoration:none; }
+#saveList a[data-used] { color:var(--ink-soft); }
